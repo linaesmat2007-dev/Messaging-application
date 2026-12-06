@@ -24,6 +24,7 @@ public interface ProtocolCodec {
     /**
      * Text from the wire -> ChatMessage (de-encapsulation).
      * Must throw ProtocolException with a clear reason if the text breaks the protocol rules.
+     * @throws com.csen503.chat.protocol.ProtocolException 
      */
-    ChatMessage decode(String raw) throws ProtocolException;
+    ChatMessage decode(String raw) throws ProtocolException, com.csen503.chat.protocol.ProtocolException;
 }
