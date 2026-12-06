@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<!--
+  SERVER MONITORING DASHBOARD (Member 1)
+  Open: http://<laptop-ip>:8080/dashboard.html
+  - Every second it calls GET /api/metrics and shows the numbers.
+  - "Connection test" opens a raw WebSocket to prove a device can reach the server (network + transport).
+  - "Latency test" sends 50 PINGs and measures round-trip time (uses Member 2's /js/protocol.js).
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server Dashboard</title>
+  <style>
+    :root { --bg:#fff7ec; --ink:#2d2a4a; --pink:#ff7eb6; --mint:#5ee6b5; --sky:#7cc4ff; --sun:#ffd66b; --lav:#b9a6ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:"Nunito","Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--ink); }
+    header { padding:18px 20px; background:linear-gradient(120deg,var(--pink),var(--lav)); color:#fff;
+             border-radius:0 0 28px 28px; box-shadow:0 6px 0 rgba(0,0,0,.08); }
+    header h1 { margin:0; font-size:1.5rem; }
+    header p { margin:4px 0 0; opacity:.9; }
+    main { padding:18px; max-width:1000px; margin:auto; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; }
+    .card { background:#fff; border-radius:20px; padding:14px; border:3px solid var(--ink);
+            box-shadow:4px 4px 0 var(--ink); }
+    .card .label { font-size:.8rem; opacity:.7; }
+    .card .value { font-size:1.6rem; font-weight:800; margin-top:4px; word-break:break-word; }
+    .c1{background:#ffe3f0}.c2{background:#dcfff2}.c3{background:#e2f2ff}.c4{background:#fff4cc}.c5{background:#eee8ff}
+    h2 { margin:24px 0 10px; }
+    button { font:inherit; font-weight:800; border:3px solid var(--ink); border-radius:999px; padding:10px 16px;
+             background:var(--sun); box-shadow:3px 3px 0 var(--ink); cursor:pointer; margin:4px 6px 4px 0; }
+    button:active { transform:translate(3px,3px); box-shadow:none; }
+    #log { background:#2d2a4a; color:#c9ffe9; border-radius:16px; padding:12px; min-height:80px;
+           font-family:ui-monospace,Consolas,monospace; font-size:.85rem; white-space:pre-wrap; }
+    .dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#bbb; margin-right:6px; }
+    .dot.ok { background:var(--mint); } .dot.bad { background:#ff5b5b; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>📡 Chat Server Dashboard</h1>
+  <p><span id="live" class="dot"></span><span id="status">connecting…</span></p>
+</header>
+<main>
+  <div class="grid" id="cards"></div>
+
+  <h2>🧪 Tests</h2>
+  <button onclick="connectionTest('json')">Connection test</button>
+  <button onclick="latencyTest('json')">Latency test (JSON)</button>
+  <button onclick="latencyTest('text')">Latency test (CHT/1)</button>
+  <div id="log">Results appear here.</div>
+</main>
+
+<script src="/js/protocol.js"></script>
+<script>
+  // ---------- live metrics ----------
+  const CARDS = [
+    ["activeConnections", "🔌 Active connections", "c1"],
+    ["onlineUsers", "🙋 Online users", "c2"],
+    ["peakConnections", "🏔️ Peak connections", "c3"],
+    ["messagesInPerSec", "📥 Msgs in / s", "c4"],
+    ["messagesOutPerSec", "📤 Msgs out / s", "c5"],
+    ["bytesInPerSec", "⬇️ Bytes in / s", "c1"],
+    ["bytesOutPerSec", "⬆️ Bytes out / s", "c2"],
+    ["messagesIn", "✉️ Total msgs in", "c3"],
+    ["messagesOut", "📨 Total msgs out", "c4"],
+    ["messagesInByProtocol", "🧩 In by protocol", "c5"],
+    ["totalConnections", "🔁 Total connects", "c1"],
+    ["totalDisconnections", "👋 Disconnects", "c2"],
+    ["decodeErrors", "⚠️ Bad frames", "c3"],
+    ["sendFailures", "💥 Send failures", "c4"],
+    ["uptimeSeconds", "⏱️ Uptime (s)", "c5"],
+  ];
+
+  function show(value) {
+    if (Array.isArray(value)) return value.length ? value.join(", ") : "—";
+    if (value && typeof value === "object") {
+      const parts = Object.entries(value).map(([k, v]) => k + ": " + v);
+      return parts.length ? parts.join(" · ") : "—";
+    }
+    return value;
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch("/api/metrics", { cache: "no-store" });
+      const m = await res.json();
+      document.getElementById("cards").innerHTML = CARDS.map(([key, label, color]) =>
+        `<div class="card ${color}"><div class="label">${label}</div><div class="value">${show(m[key])}</div></div>`
+      ).join("");
+      document.getElementById("live").className = "dot ok";
+      document.getElementById("status").textContent = "live · updated " + new Date().toLocaleTimeString();
+    } catch (e) {
+      document.getElementById("live").className = "dot bad";
+      document.getElementById("status").textContent = "server not reachable";
+    }
+  }
+  refresh();
+  setInterval(refresh, 1000);
+
+  // ---------- helpers ----------
+  const out = document.getElementById("log");
+  function say(text) { out.textContent = text; }
+  function wsUrl(protocol) {
+    return (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/" + protocol;
+  }
+  // crypto.randomUUID() only works on https or localhost, phones use plain http -> our own id
+  function newId() { return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10); }
+
+  // ---------- connection test: can this device open a WebSocket to the server? ----------
+  function connectionTest(protocol) {
+    say("Opening WebSocket to " + wsUrl(protocol) + " …");
+    const ws = new WebSocket(wsUrl(protocol));
+    ws.onopen = () => {
+      say("✅ Connected! Watch 'Active connections' go up by 1.\nClosing in 3 seconds…");
+      setTimeout(() => ws.close(), 3000);
+    };
+    ws.onclose = (e) => { out.textContent += "\n👋 Closed (code " + e.code + "). Active connections goes back down."; };
+    ws.onerror = () => say("❌ Could not connect. Same Wi-Fi? Firewall allows Java?");
+  }
+
+  // ---------- latency test: 50 PINGs, measure round-trip time ----------
+  async function latencyTest(protocol) {
+    const codec = window.ChatProtocols && window.ChatProtocols[protocol];
+    if (!codec) { say("protocol.js is not ready yet (Member 2)."); return; }
+    const N = 50;
+    say("Running " + N + " pings over " + protocol + " …");
+    const ws = new WebSocket(wsUrl(protocol));
+    await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = fail; }).catch(() => null);
+    if (ws.readyState !== WebSocket.OPEN) { say("❌ Could not connect."); return; }
+
+    const rtts = [];
+    let bytes = 0;
+    for (let i = 0; i < N; i++) {
+      const id = newId();
+      const frame = codec.encode({ type: "PING", id, seq: 0, from: "probe", to: "server", ts: Date.now(), body: "" });
+      bytes += new TextEncoder().encode(frame).length;
+      const start = performance.now();
+      const reply = new Promise((ok) => {
+        ws.onmessage = (ev) => {
+          try { const m = codec.decode(ev.data); if (m.type === "PONG" && m.id === id) ok(true); } catch (e) { /* ignore */ }
+        };
+        setTimeout(() => ok(false), 3000);
+      });
+      ws.send(frame);
+      if (await reply) rtts.push(performance.now() - start);
+    }
+    ws.close();
+
+    if (!rtts.length) { say("❌ No PONG received."); return; }
+    const avg = rtts.reduce((a, b) => a + b, 0) / rtts.length;
+    say(`📶 ${protocol.toUpperCase()} latency test (${rtts.length}/${N} answered)\n` +
+        `average RTT: ${avg.toFixed(2)} ms   (one-way ≈ ${(avg / 2).toFixed(2)} ms)\n` +
+        `min: ${Math.min(...rtts).toFixed(2)} ms   max: ${Math.max(...rtts).toFixed(2)} ms\n` +
+        `PING frame size: ${(bytes / N).toFixed(0)} bytes\n` +
+        `device: ${navigator.userAgent.slice(0, 60)}…`);
+  }
+</script>
+</body>
+</html>
