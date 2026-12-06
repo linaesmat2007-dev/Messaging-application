@@ -1,6 +1,5 @@
 package com.csen503.chat.protocol;
 
-import java.net.ProtocolException;
 
 /**
  * An application-layer protocol = the rules + format used to write a ChatMessage as text.
