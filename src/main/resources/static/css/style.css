@@ -1,1 +1,127 @@
 /* Member 4: styles */
+
+/* ---------- Colors and basics ---------- */
+:root {
+  --red: #7b0d15;
+  --text: #2a2350;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background-color: #7b0d15;
+  background-image: url("../img/background.png");
+  background-size: cover;
+  background-position: center;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- Login card ---------- */
+#login-screen {
+  width: 90%;
+  max-width: 360px;
+  background: white;
+  padding: 28px 24px;
+  border-radius: 24px;
+  box-shadow: 0 10px 30px rgba(60, 0, 5, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#login-screen h1 {
+  margin: 0 0 8px;
+  text-align: center;
+  color: var(--red);
+}
+
+/* ---------- Inputs ---------- */
+input,
+select {
+  padding: 12px 14px;
+  font-size: 16px;
+  border: 2px solid #ecd0d3;
+  border-radius: 14px;
+  outline: none;
+}
+
+input:focus,
+select:focus {
+  border-color: var(--red);
+}
+
+/* ---------- Buttons (Login and Register) ---------- */
+button {
+  padding: 12px;
+  font-size: 16px;
+  font-weight: bold;
+  color: white;
+  background: var(--red);
+  border: none;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+button:active {
+  transform: scale(0.97);
+}
+
+/* ---------- Error message ---------- */
+#login-error {
+  margin: 0;
+  min-height: 20px;
+  text-align: center;
+  color: #b3162d;
+  font-size: 14px;
+}
+
+
+/* ---------- Falling snow ---------- */
+#snow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.flake {
+  position: absolute;
+  top: -10px;
+  background: white;
+  border-radius: 50%;
+  opacity: 0.8;
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes fall {
+  to {
+    transform: translateY(105vh) translateX(var(--drift));
+  }
+}
+
+/* Keep the login card above the snow */
+#login-screen {
+  position: relative;
+  z-index: 1;
+}
+
+/* Turn snow off for people who prefer less motion */
+@media (prefers-reduced-motion: reduce) {
+  #snow {
+    display: none;
+  }
+}
