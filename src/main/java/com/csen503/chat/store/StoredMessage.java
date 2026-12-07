@@ -1,0 +1,56 @@
+package com.csen503.chat.store;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+/** One stored chat message = one row in chat_message. */
+@Entity
+@Table(name = "chat_message")
+public class StoredMessage {
+
+    // The database hands out 1, 2, 3... automatically. This number IS our seq.
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long seq;
+
+    // The sender's unique id. The unique constraint is the last line of
+    // defence against duplicates: the database refuses a second copy.
+    @Column(unique = true, nullable = false)
+    private String msgId;
+
+    // Named fromUser/toUser because "from" and "to" are reserved SQL words.
+    private String fromUser;
+    private String toUser;   // a username, or #groupName
+
+    private long ts;         // sender's time (ms)
+    private long serverTime; // when the server stored it (ms)
+
+    @Column(length = 4000)
+    private String body;
+
+    protected StoredMessage() {}
+
+    public StoredMessage(String msgId, String fromUser, String toUser,
+                         long ts, long serverTime, String body) {
+        this.msgId = msgId;
+        this.fromUser = fromUser;
+        this.toUser = toUser;
+        this.ts = ts;
+        this.serverTime = serverTime;
+        this.body = body;
+    }
+
+    public Long getSeq() { return seq; }
+    public String getMsgId() { return msgId; }
+    public String getFromUser() { return fromUser; }
+    public String getToUser() { return toUser; }
+    public long getTs() { return ts; }
+    public long getServerTime() { return serverTime; }
+    public String getBody() { return body; }
+
+    // toChatMessage() is added in the next step, once we've looked at ChatMessage.java.
+}
