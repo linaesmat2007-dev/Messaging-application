@@ -38,6 +38,37 @@
     <button id="new-group-btn">+ New group</button>
   </div>
 
+  <!-- SCREEN 3: CHAT (one conversation) -->
+  <div id="chat-screen" class="hidden">
+    <div class="topbar">
+      <button id="back-btn">&larr;</button>
+      <h2 id="chat-title">Chat</h2>
+    </div>
+
+    <div id="messages"></div>
+
+    <div id="send-bar">
+      <input id="msg-input" type="text" placeholder="Type a message">
+      <button id="send-btn">Send</button>
+    </div>
+  </div>
+
+  <!-- SCREEN 4: NEW GROUP -->
+  <div id="group-screen" class="hidden">
+    <div class="topbar">
+      <button id="group-back-btn">&larr;</button>
+      <h2>New group</h2>
+    </div>
+
+    <div id="group-form">
+      <input id="group-name" type="text" placeholder="Group name" maxlength="20">
+      <p class="hint">Pick members:</p>
+      <div id="member-list"></div>
+      <p id="group-error"></p>
+      <button id="create-group-btn">Create group</button>
+    </div>
+  </div>
+
   <!-- Order matters: protocol.js (M2) first, then ui.js, then app.js -->
   <script src="js/protocol.js"></script>
   <script src="js/ui.js"></script>
