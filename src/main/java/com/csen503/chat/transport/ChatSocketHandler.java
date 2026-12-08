@@ -144,6 +144,7 @@ public class ChatSocketHandler extends TextWebSocketHandler {
                 switch (message.getType()) {
                     case MSG -> handleChat(connection, message);
                     case SYNC -> sendHistory(connection, message.getSeq());
+                    case DELIVERED, READ -> handleReceipt(connection, message);
                     case GROUP_CREATE -> handleGroupCreate(connection, message);
                     default -> connection.send(ChatMessage.error("clients cannot send " + message.getType()));
                 }
@@ -210,12 +211,29 @@ public class ChatSocketHandler extends TextWebSocketHandler {
         router.deliver(stored, connection);
     }
 
-    /** Offline sync: send every stored message newer than afterSeq, then HISTORY_END. */
+    /**
+     * Delivery / read receipt: stored once, forwarded to the original sender only if the status rose.
+     * The status lives in the database, so ticks survive logouts, restarts and new devices.
+     */
+    private void handleReceipt(ClientConnection connection, ChatMessage receipt) {
+        String recipient = connection.getUsername();
+        if (receipt.getId().isBlank() || receipt.getTo().startsWith("#")) {
+            return; // group receipts are not tracked
+        }
+        messageStore.markStatus(receipt.getId(), recipient, receipt.getType()).ifPresent(sender ->
+                router.sendToUser(sender, new ChatMessage(receipt.getType(), receipt.getId(), 0,
+                        recipient, sender, receipt.getTs(), "")));
+    }
+
+    /** Offline sync: send every stored message newer than afterSeq, then the sender's receipts, then HISTORY_END. */
     private void sendHistory(ClientConnection connection, long afterSeq) {
         String user = connection.getUsername();
         List<ChatMessage> history = messageStore.historyFor(user, afterSeq, groupService.groupsOf(user));
         for (ChatMessage old : history) {
             connection.send(old);
+        }
+        for (ChatMessage receipt : messageStore.receiptsFor(user)) {
+            connection.send(receipt); // restores one/two ticks on messages this user sent
         }
         connection.send(ChatMessage.fromServer(MessageType.HISTORY_END, user, String.valueOf(history.size())));
     }

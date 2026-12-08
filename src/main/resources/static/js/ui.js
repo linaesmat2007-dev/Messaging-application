@@ -142,7 +142,8 @@ function setStatus(id, status) {
 
 // Called when an incoming message is visible in the open conversation.
 function markIncomingMessageAsRead(id, chatName) {
-  if (chatName !== currentChat) {
+  // Not read if it is another chat, or the phone is locked / the tab is in the background.
+  if (chatName !== currentChat || document.hidden) {
     return;
   }
 
@@ -187,7 +188,7 @@ function renderMessages() {
         tick.textContent = "\u2713";
       } else {
         tick.classList.add("pending");
-        tick.textContent = "\u23F3";
+        tick.textContent = "\u231B";
       }
 
       bubble.appendChild(tick);
