@@ -26,31 +26,33 @@ function createSnow(count) {
 createSnow(45);
 
 // ---------- Screens ----------
-// Shows one screen and hides the others.
 function showScreen(id) {
-  var screens = document.querySelectorAll("#login-screen, #contacts-screen, #chat-screen, #group-screen");
+  var screens = document.querySelectorAll(
+    "#login-screen, #contacts-screen, #chat-screen, #group-screen"
+  );
+
   for (var i = 0; i < screens.length; i++) {
     screens[i].classList.add("hidden");
   }
+
   document.getElementById(id).classList.remove("hidden");
 }
 
 // ---------- Contacts ----------
-var onlineUsers = {};  // onlineUsers["lina"] = true when lina is online right now
+var onlineUsers = {};
 
-// usersText comes from the server's USERS message, e.g. "alice:1,bob:0"
-// (1 = online, 0 = offline). myName is left out of the list.
 function renderContacts(usersText, myName) {
   var list = document.getElementById("contact-list");
   list.innerHTML = "";
 
   var entries = usersText.split(",");
+
   for (var i = 0; i < entries.length; i++) {
     var parts = entries[i].split(":");
     var name = parts[0];
     var online = parts[1] === "1";
 
-    onlineUsers[name] = online;  // remembered for the double tick
+    onlineUsers[name] = online;
 
     if (name === "" || name === myName) {
       continue;
@@ -76,46 +78,77 @@ function renderContacts(usersText, myName) {
     item.appendChild(dot);
     list.appendChild(item);
   }
-
-  // Someone went online or offline: redraw the open chat so the ticks update.
-  if (currentChat !== "") {
-    renderMessages();
-  }
 }
 
 // ---------- Chats ----------
-// chats["lina"] = list of messages with lina; chats["#group"] = group messages
 var chats = {};
-var seenIds = {};      // every message id we already showed (prevents duplicates)
-var currentChat = "";  // name of the conversation that is open
+var seenIds = {};
+var currentChat = "";
 
-// Adds a message to a chat. status is "pending" (waiting) or "sent" (stored on the server).
 function addMessage(chatName, id, from, body, status) {
   if (seenIds[id]) {
-    return;  // already shown, ignore the duplicate
+    return false;
   }
+
   seenIds[id] = true;
 
   if (!chats[chatName]) {
     chats[chatName] = [];
   }
-  chats[chatName].push({ id: id, from: from, body: body, status: status });
+
+  chats[chatName].push({
+    id: id,
+    from: from,
+    body: body,
+    status: status || "pending"
+  });
 
   if (chatName === currentChat) {
     renderMessages();
   }
+
+  return true;
 }
 
-// Changes the status of one message (used when the server's ACK arrives).
+// Status order prevents a message from going backwards.
+// pending < delivered < read
 function setStatus(id, status) {
+  var rank = {
+    pending: 0,
+    delivered: 1,
+    read: 2
+  };
+
+  if (rank[status] === undefined) {
+    return;
+  }
+
   for (var name in chats) {
     for (var i = 0; i < chats[name].length; i++) {
-      if (chats[name][i].id === id) {
-        chats[name][i].status = status;
+      var message = chats[name][i];
+
+      if (message.id === id) {
+        var oldRank = rank[message.status];
+
+        if (oldRank === undefined || rank[status] > oldRank) {
+          message.status = status;
+        }
       }
     }
   }
+
   renderMessages();
+}
+
+// Called when an incoming message is visible in the open conversation.
+function markIncomingMessageAsRead(id, chatName) {
+  if (chatName !== currentChat) {
+    return;
+  }
+
+  if (typeof sendReadReceipt === "function") {
+    sendReadReceipt(id);
+  }
 }
 
 // Draws all messages of the open chat.
@@ -133,7 +166,6 @@ function renderMessages() {
     var bubble = document.createElement("div");
     bubble.className = mine ? "bubble mine" : "bubble theirs";
 
-    // In a group, show who wrote each message from someone else.
     if (!mine && isGroup) {
       var who = document.createElement("div");
       who.className = "sender";
@@ -141,49 +173,56 @@ function renderMessages() {
       bubble.appendChild(who);
     }
 
-    // textContent (not innerHTML) keeps messages safe from HTML injection.
     bubble.appendChild(document.createTextNode(m.body));
 
     if (mine) {
       var tick = document.createElement("span");
       tick.className = "tick";
 
-      // The tick is decided NOW, from what we know now:
-      //   waiting for the server                      -> hourglass
-      //   stored on the server                        -> one tick
-      //   stored AND the other person is online       -> two ticks (direct chats only)
-      var shown = m.status;
-      if (shown === "sent" && !isGroup && onlineUsers[currentChat]) {
-        shown = "delivered";
-      }
-
-      if (shown === "delivered") {
+      if (m.status === "read") {
+        tick.classList.add("read");
         tick.textContent = "\u2713\u2713";
-      } else if (shown === "sent") {
+      } else if (m.status === "delivered") {
+        tick.classList.add("delivered");
         tick.textContent = "\u2713";
       } else {
+        tick.classList.add("pending");
         tick.textContent = "\u23F3";
       }
+
       bubble.appendChild(tick);
     }
 
     box.appendChild(bubble);
   }
 
-  box.scrollTop = box.scrollHeight;  // jump to the newest message
+  box.scrollTop = box.scrollHeight;
 }
 
 // Opens the conversation with one person or group.
 function openChat(name) {
   currentChat = name;
   document.getElementById("chat-title").textContent = name;
+
   renderMessages();
   showScreen("chat-screen");
+
+  // Opening a direct conversation marks its received messages as read.
+  if (name.charAt(0) !== "#" && typeof sendReadReceipt === "function") {
+    var list = chats[name] || [];
+
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].from !== myName) {
+        sendReadReceipt(list[i].id);
+      }
+    }
+  }
 }
 
 // Clicking a contact (or group) opens its chat.
 document.getElementById("contact-list").onclick = function (event) {
   var item = event.target.closest(".contact");
+
   if (item) {
     openChat(item.getAttribute("data-name"));
   }
@@ -196,19 +235,18 @@ document.getElementById("back-btn").onclick = function () {
 };
 
 // ---------- Groups ----------
-var groups = {};  // groups["#team"] = ["lina", "omar", "rokia"]
+var groups = {};
 
-// Remembers a group and shows it in the contact list.
 function addGroup(name, members) {
   groups[name] = members;
   renderGroups();
 }
 
-// Draws the groups at the end of the contact list.
 function renderGroups() {
   var list = document.getElementById("contact-list");
 
   var old = list.querySelectorAll(".contact.group");
+
   for (var i = 0; i < old.length; i++) {
     old[i].remove();
   }
@@ -241,10 +279,12 @@ function openGroupForm() {
   box.innerHTML = "";
 
   var contacts = document.querySelectorAll("#contact-list .contact");
+
   for (var i = 0; i < contacts.length; i++) {
     var name = contacts[i].getAttribute("data-name");
+
     if (name.charAt(0) === "#") {
-      continue;  // skip groups, only people can be members
+      continue;
     }
 
     var row = document.createElement("label");
@@ -269,9 +309,11 @@ function openGroupForm() {
 function getSelectedMembers() {
   var ticked = document.querySelectorAll("#member-list input:checked");
   var names = [];
+
   for (var i = 0; i < ticked.length; i++) {
     names.push(ticked[i].value);
   }
+
   return names;
 }
 

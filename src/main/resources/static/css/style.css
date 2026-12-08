@@ -13,11 +13,13 @@
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: "Segoe UI", Arial, sans-serif;
   background-color: #7b0d15;
   background-image: url("../img/background.png");
   background-size: cover;
-  background-position: center;
+  background-position: left bottom;
+  background-repeat: no-repeat;
   color: var(--text);
   display: flex;
   align-items: center;
@@ -217,12 +219,27 @@ button:active {
   border-bottom-left-radius: 4px;
 }
 
+/* ---------- Message ticks ---------- */
 .tick {
   font-size: 11px;
   margin-left: 6px;
-  opacity: 0.8;
+  opacity: 0.9;
+  white-space: nowrap;
 }
 
+.tick.pending {
+  color: #f3d6d8;
+}
+
+.tick.delivered {
+  color: #ffffff;
+}
+
+.tick.read {
+  color: #65d8ff;
+}
+
+/* ---------- Send bar ---------- */
 #send-bar {
   display: flex;
   gap: 8px;
@@ -314,10 +331,68 @@ button:active {
     display: none;
   }
 }
-.sender { font-size: 11px; font-weight: bold; color: var(--red); margin-bottom: 2px; }
-#conn-banner { display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-  padding: 6px; text-align: center; background: #b3162d; color: white; font-size: 14px; }
-#toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 10;
-  background: #2a2350; color: white; padding: 10px 16px; border-radius: 14px;
-  opacity: 0; pointer-events: none; transition: opacity .2s; }
-#toast.show { opacity: 1; }
+
+.sender {
+  font-size: 11px;
+  font-weight: bold;
+  color: var(--red);
+  margin-bottom: 2px;
+}
+
+#conn-banner {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 6px;
+  text-align: center;
+  background: #b3162d;
+  color: white;
+  font-size: 14px;
+}
+
+#toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: #2a2350;
+  color: white;
+  padding: 10px 16px;
+  border-radius: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+#toast.show {
+  opacity: 1;
+}
+
+/* Phones: vertical background + card slightly higher so snowman stays visible */
+@media (max-width: 768px) {
+  body {
+    background-image: url("../img/background-mobile.png");
+    background-size: cover;
+    background-position: left bottom;
+    align-items: flex-start;
+    padding-top: 12px;
+  }
+
+  #login-screen,
+  #contacts-screen,
+  #chat-screen,
+  #group-screen {
+    background: rgba(255, 255, 255, 0.9);
+  }
+
+  #contacts-screen,
+  #chat-screen,
+  #group-screen {
+    height: 70dvh;
+    max-height: none;
+  }
+}
