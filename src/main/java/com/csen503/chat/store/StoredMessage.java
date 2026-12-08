@@ -6,6 +6,8 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import com.csen503.chat.protocol.ChatMessage;
+import com.csen503.chat.protocol.MessageType;
 
 /** One stored chat message = one row in chat_message. */
 @Entity
@@ -52,5 +54,10 @@ public class StoredMessage {
     public long getServerTime() { return serverTime; }
     public String getBody() { return body; }
 
-    // toChatMessage() is added in the next step, once we've looked at ChatMessage.java.
+        /** Turns this database row back into the shared ChatMessage object (type MSG). */
+    public ChatMessage toChatMessage() {
+        return new ChatMessage(MessageType.MSG, msgId, seq == null ? 0 : seq,
+                fromUser, toUser, ts, body);
+    }
+    
 }
