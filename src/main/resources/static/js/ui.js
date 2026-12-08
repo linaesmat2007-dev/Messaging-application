@@ -76,6 +76,11 @@ function renderContacts(usersText, myName) {
     item.appendChild(dot);
     list.appendChild(item);
   }
+
+  // Someone went online or offline: redraw the open chat so the ticks update.
+  if (currentChat !== "") {
+    renderMessages();
+  }
 }
 
 // ---------- Chats ----------
@@ -84,7 +89,7 @@ var chats = {};
 var seenIds = {};      // every message id we already showed (prevents duplicates)
 var currentChat = "";  // name of the conversation that is open
 
-// Adds a message to a chat. status is "pending", "sent" or "delivered".
+// Adds a message to a chat. status is "pending" (waiting) or "sent" (stored on the server).
 function addMessage(chatName, id, from, body, status) {
   if (seenIds[id]) {
     return;  // already shown, ignore the duplicate
@@ -102,19 +107,11 @@ function addMessage(chatName, id, from, body, status) {
 }
 
 // Changes the status of one message (used when the server's ACK arrives).
-// "sent" becomes "delivered" when the other person is online right now.
 function setStatus(id, status) {
   for (var name in chats) {
     for (var i = 0; i < chats[name].length; i++) {
       if (chats[name][i].id === id) {
-        var newStatus = status;
-        if (status === "sent" && name.charAt(0) !== "#" && onlineUsers[name]) {
-          newStatus = "delivered";
-        }
-        // never go backwards from delivered to sent
-        if (chats[name][i].status !== "delivered") {
-          chats[name][i].status = newStatus;
-        }
+        chats[name][i].status = status;
       }
     }
   }
@@ -127,23 +124,45 @@ function renderMessages() {
   box.innerHTML = "";
 
   var list = chats[currentChat] || [];
+  var isGroup = currentChat.charAt(0) === "#";
+
   for (var i = 0; i < list.length; i++) {
     var m = list[i];
     var mine = (m.from === myName);
 
     var bubble = document.createElement("div");
     bubble.className = mine ? "bubble mine" : "bubble theirs";
-    bubble.textContent = m.body;
+
+    // In a group, show who wrote each message from someone else.
+    if (!mine && isGroup) {
+      var who = document.createElement("div");
+      who.className = "sender";
+      who.textContent = m.from;
+      bubble.appendChild(who);
+    }
+
+    // textContent (not innerHTML) keeps messages safe from HTML injection.
+    bubble.appendChild(document.createTextNode(m.body));
 
     if (mine) {
       var tick = document.createElement("span");
       tick.className = "tick";
-      if (m.status === "delivered") {
-        tick.textContent = "\u2713\u2713";   // stored and the other person was online
-      } else if (m.status === "sent") {
-        tick.textContent = "\u2713";         // stored on the server
+
+      // The tick is decided NOW, from what we know now:
+      //   waiting for the server                      -> hourglass
+      //   stored on the server                        -> one tick
+      //   stored AND the other person is online       -> two ticks (direct chats only)
+      var shown = m.status;
+      if (shown === "sent" && !isGroup && onlineUsers[currentChat]) {
+        shown = "delivered";
+      }
+
+      if (shown === "delivered") {
+        tick.textContent = "\u2713\u2713";
+      } else if (shown === "sent") {
+        tick.textContent = "\u2713";
       } else {
-        tick.textContent = "\u23F3";         // waiting for the server
+        tick.textContent = "\u23F3";
       }
       bubble.appendChild(tick);
     }
