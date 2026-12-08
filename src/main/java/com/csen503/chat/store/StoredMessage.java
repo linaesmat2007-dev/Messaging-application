@@ -34,6 +34,10 @@ public class StoredMessage {
     @Column(length = 4000)
     private String body;
 
+    // Receipt level: 0 = pending, 1 = delivered (one tick), 2 = read (two ticks).
+    // Only ever increases. Nullable so rows created before this column existed still load (null = 0).
+    private Integer status = 0;
+
     protected StoredMessage() {}
 
     public StoredMessage(String msgId, String fromUser, String toUser,
@@ -53,6 +57,7 @@ public class StoredMessage {
     public long getTs() { return ts; }
     public long getServerTime() { return serverTime; }
     public String getBody() { return body; }
+    public int getStatus() { return status == null ? 0 : status; }
 
         /** Turns this database row back into the shared ChatMessage object (type MSG). */
     public ChatMessage toChatMessage() {

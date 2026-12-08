@@ -114,13 +114,33 @@ function sendMsg(msg) {
 
 // Receipt messages refer to the ORIGINAL message ID.
 // The backend must recognize these as receipts, not normal chat messages.
+// Receipts already accepted by the socket ("READ:<id>"): never sent twice.
+var sentReceipts = {};
+// Receipts that could not be sent (we were offline): flushed right after the next login.
+var pendingReceipts = [];
+
+function queueReceipt(key, receipt) {
+  for (var i = 0; i < pendingReceipts.length; i++) {
+    if (pendingReceipts[i].key === key) {
+      return;
+    }
+  }
+  pendingReceipts.push({ key: key, receipt: receipt });
+}
+
 function sendReceipt(type, originalMessageId, originalSender) {
-  if (!loggedIn || !originalMessageId || !originalSender) {
+  if (!originalMessageId || !originalSender) {
     return;
   }
 
-  // Group receipts need separate per-member tracking.
+  // Group receipts are not tracked (ticks apply to direct chats only).
   if (originalSender.charAt(0) === "#") {
+    return;
+  }
+
+  var key = type + ":" + originalMessageId;
+
+  if (sentReceipts[key]) {
     return;
   }
 
@@ -134,14 +154,61 @@ function sendReceipt(type, originalMessageId, originalSender) {
     body: ""
   };
 
+  if (!loggedIn) {
+    queueReceipt(key, receipt);
+    return;
+  }
+
   try {
     sendMsg(receipt);
+    sentReceipts[key] = true;
   } catch (e) {
-    console.warn("Could not send receipt:", e.message);
-    // The server should resend undelivered messages during SYNC.
-    // The receipt can then be sent again when the message arrives.
+    // Socket is down: keep the receipt and send it after we log in again.
+    queueReceipt(key, receipt);
   }
 }
+
+// Called after every successful login: sends receipts that were waiting.
+function flushReceipts() {
+  var waiting = pendingReceipts;
+  pendingReceipts = [];
+
+  for (var i = 0; i < waiting.length; i++) {
+    if (sentReceipts[waiting[i].key]) {
+      continue;
+    }
+
+    try {
+      sendMsg(waiting[i].receipt);
+      sentReceipts[waiting[i].key] = true;
+    } catch (e) {
+      queueReceipt(waiting[i].key, waiting[i].receipt);
+    }
+  }
+}
+
+// Marks every received message of the open direct chat as read.
+function markOpenChatRead() {
+  if (currentChat === "" || currentChat.charAt(0) === "#" ||
+      el("chat-screen").classList.contains("hidden")) {
+    return;
+  }
+
+  var list = chats[currentChat] || [];
+
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].from !== myName) {
+      sendReadReceipt(list[i].id);
+    }
+  }
+}
+
+// The user came back to the tab: whatever is on screen is now seen.
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) {
+    markOpenChatRead();
+  }
+});
 
 function sendDeliveredReceipt(originalMessageId, originalSender) {
   sendReceipt("DELIVERED", originalMessageId, originalSender);
@@ -159,6 +226,22 @@ function sendReadReceipt(originalMessageId) {
         if (chatName.charAt(0) !== "#") {
           sendReceipt("READ", originalMessageId, message.from);
         }
+        return;
+      }
+    }
+  }
+}
+
+// Group messages have no per-member receipts: the server ACK gives them one tick.
+function markGroupMessageStored(id) {
+  for (var name in chats) {
+    if (name.charAt(0) !== "#") {
+      continue;
+    }
+
+    for (var i = 0; i < chats[name].length; i++) {
+      if (chats[name][i].id === id) {
+        setStatus(id, "delivered");
         return;
       }
     }
@@ -399,6 +482,7 @@ function handleServerMessage(msg) {
 
     startHeartbeat();
     flushOutbox();
+    flushReceipts();
 
   } else if (msg.type === "AUTH_FAIL") {
     wantConnection = false;
@@ -428,8 +512,10 @@ function handleServerMessage(msg) {
       ? msg.to
       : (msg.from === myName ? msg.to : msg.from);
 
-    // Do not use online status to decide delivery.
-    addMessage(chat, msg.id, msg.from, msg.body, "pending");
+    // Direct messages start as pending and get ticks from receipts.
+    // Group messages have no receipts: one tick = stored on the server.
+    var isOwnGroupMsg = msg.from === myName && chat.charAt(0) === "#";
+    addMessage(chat, msg.id, msg.from, msg.body, isOwnGroupMsg ? "delivered" : "pending");
 
     if (msg.from === myName) {
       // This is our own message echoed back by the server.
@@ -453,6 +539,7 @@ function handleServerMessage(msg) {
     // ACK means the server stored the message.
     // It does not mean the recipient received or read it.
     removeFromOutbox(msg.id);
+    markGroupMessageStored(msg.id);
 
   } else if (msg.type === "DELIVERED") {
     // The recipient's device received the original message.
@@ -484,6 +571,8 @@ el("register-btn").onclick = function () {
 function resetState() {
   lastSeq = 0;
   outbox = [];
+  sentReceipts = {};
+  pendingReceipts = [];
   myPassword = "";
 
   chats = {};

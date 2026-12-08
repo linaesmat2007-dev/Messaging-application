@@ -8,6 +8,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 
 import com.csen503.chat.protocol.ChatMessage;
+import com.csen503.chat.protocol.MessageType;
 
 /**
  * Persistent message storage: sequence numbers, duplicate detection, history for offline sync.
@@ -66,6 +67,33 @@ public class MessageStore {
 
         return messages.history(afterSeq, username, groupTargets).stream()
                 .map(StoredMessage::toChatMessage)
+                .toList();
+    }
+
+    /**
+     * Record a DELIVERED / READ receipt sent by {@code recipient} for message {@code msgId}.
+     * Returns the original sender's username if the status actually went up (so the caller
+     * forwards the receipt), or empty if it was ignored: unknown id, not the real recipient,
+     * a group message, or a status that is already equal or higher (never goes backwards).
+     */
+    public Optional<String> markStatus(String msgId, String recipient, MessageType receipt) {
+        int level = receipt == MessageType.READ ? 2 : 1;
+        if (messages.raiseStatus(msgId, recipient, level) == 0) {
+            return Optional.empty();
+        }
+        return messages.findByMsgId(msgId).map(StoredMessage::getFromUser);
+    }
+
+    /**
+     * One receipt (DELIVERED or READ, matching the stored level) for every direct message the user
+     * sent that was already delivered/read. Sent after history so the sender's ticks are always correct,
+     * even for receipts that happened while the sender was offline.
+     */
+    public List<ChatMessage> receiptsFor(String username) {
+        long now = System.currentTimeMillis();
+        return messages.receiptsFor(username).stream()
+                .map(m -> new ChatMessage(m.getStatus() >= 2 ? MessageType.READ : MessageType.DELIVERED,
+                        m.getMsgId(), 0, m.getToUser(), m.getFromUser(), now, ""))
                 .toList();
     }
 }

@@ -12,6 +12,8 @@ package com.csen503.chat.protocol;
  *   SYNC          "send me everything after seq X" (seq = X)
  *   GROUP_CREATE  create a group           (to = "#groupName", body = "user1,user2,...")
  *   PING          latency probe / keep-alive (allowed before login)
+ *   DELIVERED     "my device received message <id>" (id = original message id, to = original sender)
+ *   READ          "I opened and saw message <id>"   (id = original message id, to = original sender)
  *
  * Server -> Client:
  *   AUTH_OK / AUTH_FAIL   result of REGISTER / LOGIN
@@ -21,11 +23,13 @@ package com.csen503.chat.protocol;
  *   USERS                 presence list, body = "alice:1,bob:0"  (1 = online, 0 = offline)
  *   GROUP_INFO            a group you belong to, to = "#groupName", body = "user1,user2,..."
  *   PONG                  answer to PING (same id and ts as the PING)
+ *   DELIVERED / READ      receipt forwarded to the original sender (from = recipient)
  *   ERROR                 something was wrong, body = reason
  */
 public enum MessageType {
     REGISTER, LOGIN, AUTH_OK, AUTH_FAIL,
     MSG, ACK, SYNC, HISTORY_END,
     USERS, GROUP_CREATE, GROUP_INFO,
-    PING, PONG, ERROR
+    PING, PONG, ERROR,
+    DELIVERED, READ
 }
