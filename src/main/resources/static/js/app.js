@@ -1,9 +1,10 @@
+
 // Member 4: app logic
 
-var socket = null;      // the WebSocket connection to the server
-var myName = "";        // logged-in username
-var protocolName = "";  // "json" or "text"
-var lastSeq = 0;        // last message number we have (used later for sync)
+var socket = null;
+var myName = "";
+var protocolName = "";
+var lastSeq = 0;
 
 function el(id) {
   return document.getElementById(id);
@@ -13,12 +14,10 @@ function setError(text) {
   el("login-error").textContent = text;
 }
 
-// Unique message id (crypto.randomUUID does not work on plain http)
 function newId() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
 }
 
-// Builds a message with the 7 fields from the team contract
 function makeMessage(type, to, body) {
   return {
     type: type,
@@ -31,28 +30,31 @@ function makeMessage(type, to, body) {
   };
 }
 
-// ---------- Encode / decode ----------
-// JSON works now. CHT/1 will call M2's protocol.js once we know its function names.
+// Use the protocol implementation from protocol.js
 function encodeMsg(msg) {
-  if (protocolName === "json") {
-    return JSON.stringify(msg);
+  if (!window.ChatProtocols || !window.ChatProtocols[protocolName]) {
+    throw new Error("Protocol not loaded: " + protocolName);
   }
-  throw new Error("CHT/1 is not connected yet");
+
+  return window.ChatProtocols[protocolName].encode(msg);
 }
 
 function decodeMsg(text) {
-  if (protocolName === "json") {
-    return JSON.parse(text);
+  if (!window.ChatProtocols || !window.ChatProtocols[protocolName]) {
+    throw new Error("Protocol not loaded: " + protocolName);
   }
-  throw new Error("CHT/1 is not connected yet");
+
+  return window.ChatProtocols[protocolName].decode(text);
 }
 
 function sendMsg(msg) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    throw new Error("WebSocket is not connected");
+  }
+
   socket.send(encodeMsg(msg));
 }
 
-// ---------- Login / Register ----------
-// type is "LOGIN" or "REGISTER"
 function connectAndSend(type) {
   var name = el("username").value.trim();
   var pass = el("password").value;
@@ -62,12 +64,13 @@ function connectAndSend(type) {
     setError("Username: 1-20 characters, letters, numbers, _ or .");
     return;
   }
+
   if (pass === "") {
     setError("Please enter a password");
     return;
   }
+
   if (location.protocol === "file:") {
-    // DEMO MODE (no server): pretend the server accepted the login
     myName = name;
     el("my-name").textContent = myName;
     setError("");
@@ -84,70 +87,94 @@ function connectAndSend(type) {
   socket = new WebSocket("ws://" + location.host + "/ws/" + proto);
 
   socket.onopen = function () {
-    var msg = makeMessage(type, "", pass);  // body = password
-    msg.seq = lastSeq;                      // 0 on a new device
+    console.log("Connected using protocol:", protocolName);
+
+    var msg = makeMessage(type, "", pass);
+    msg.seq = lastSeq;
+
     try {
       sendMsg(msg);
     } catch (e) {
+      console.error("Send error:", e);
       setError(e.message);
       socket.close();
     }
   };
 
   socket.onmessage = function (event) {
+    console.log("Received:", event.data);
+
     var msg;
+
     try {
       msg = decodeMsg(event.data);
     } catch (e) {
-      setError("Bad message from server");
+      console.error("Decode error:", e);
+      setError("Bad message from server: " + e.message);
       return;
     }
+
     handleServerMessage(msg);
   };
 
-  socket.onerror = function () {
+  socket.onerror = function (event) {
+    console.error("WebSocket error:", event);
     setError("Cannot connect to the server");
   };
 
-  socket.onclose = function () {
-    // If we were already on the login screen, there is nothing to do
+  socket.onclose = function (event) {
+    console.log("WebSocket closed:", event.code, event.reason);
+
     if (!el("login-screen").classList.contains("hidden")) {
       return;
     }
+
     showScreen("login-screen");
     setError("Disconnected from the server");
   };
 }
 
-// ---------- Messages from the server ----------
 function handleServerMessage(msg) {
+  console.log("Handling:", msg.type, msg);
+
   if (msg.type === "AUTH_OK") {
     el("my-name").textContent = myName;
     setError("");
     showScreen("contacts-screen");
+
   } else if (msg.type === "AUTH_FAIL") {
     setError(msg.body);
     socket.close();
+
   } else if (msg.type === "USERS") {
     renderContacts(msg.body, myName);
     renderGroups();
+
   } else if (msg.type === "ERROR") {
     setError(msg.body);
+
   } else if (msg.type === "GROUP_INFO") {
     addGroup(msg.to, msg.body.split(","));
+
   } else if (msg.type === "MSG") {
-    var chat = msg.to.charAt(0) === "#" ? msg.to : (msg.from === myName ? msg.to : msg.from);
+    var chat = msg.to.charAt(0) === "#"
+      ? msg.to
+      : (msg.from === myName ? msg.to : msg.from);
+
     addMessage(chat, msg.id, msg.from, msg.body, "sent");
+
     if (msg.seq > lastSeq) {
       lastSeq = msg.seq;
     }
+
   } else if (msg.type === "ACK") {
     setStatus(msg.id, "sent");
+
+  } else if (msg.type === "HISTORY_END") {
+    console.log("History loaded:", msg.body);
   }
-  // HISTORY_END comes in the next step
 }
 
-// ---------- Buttons ----------
 el("login-btn").onclick = function () {
   connectAndSend("LOGIN");
 };
@@ -158,14 +185,14 @@ el("register-btn").onclick = function () {
 
 el("logout-btn").onclick = function () {
   if (socket) {
-    socket.onclose = null;  // avoid the "Disconnected" message
+    socket.onclose = null;
     socket.close();
   }
+
   showScreen("login-screen");
   setError("");
 };
 
-// ---------- Sending a chat message ----------
 function sendChat() {
   var input = el("msg-input");
   var text = input.value.trim();
@@ -177,23 +204,25 @@ function sendChat() {
   var chatName = currentChat;
   var msg = makeMessage("MSG", chatName, text);
 
-  addMessage(chatName, msg.id, myName, text, "pending");  // shows with the waiting mark
+  addMessage(chatName, msg.id, myName, text, "pending");
   input.value = "";
 
   if (location.protocol === "file:") {
-    // DEMO MODE (no server): pretend the server confirmed, then replied
     setTimeout(function () {
       setStatus(msg.id, "sent");
     }, 600);
+
     setTimeout(function () {
       addMessage(chatName, newId(), chatName, "Got it! (demo reply)", "sent");
     }, 1500);
+
     return;
   }
 
   try {
     sendMsg(msg);
   } catch (e) {
+    console.error("Chat send error:", e);
     setError(e.message);
   }
 }
@@ -206,7 +235,6 @@ el("msg-input").onkeydown = function (event) {
   }
 };
 
-// ---------- Creating a group ----------
 el("create-group-btn").onclick = function () {
   var name = el("group-name").value.trim();
   var members = getSelectedMembers();
@@ -216,22 +244,22 @@ el("create-group-btn").onclick = function () {
     errorBox.textContent = "Group name: 1-20 characters, letters, numbers, _ or .";
     return;
   }
+
   if (members.length < 2) {
     errorBox.textContent = "Pick at least 2 members";
     return;
   }
 
   var groupName = "#" + name;
+
   if (groups[groupName]) {
     errorBox.textContent = "This group already exists";
     return;
   }
 
   if (location.protocol === "file:") {
-    // DEMO MODE (no server): create the group locally
     addGroup(groupName, members.concat([myName]));
   } else {
-    // The server answers with GROUP_INFO, which adds the group to the list
     try {
       sendMsg(makeMessage("GROUP_CREATE", groupName, members.join(",")));
     } catch (e) {

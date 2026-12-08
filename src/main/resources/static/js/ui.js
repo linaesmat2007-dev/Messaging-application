@@ -36,6 +36,8 @@ function showScreen(id) {
 }
 
 // ---------- Contacts ----------
+var onlineUsers = {};  // onlineUsers["lina"] = true when lina is online right now
+
 // usersText comes from the server's USERS message, e.g. "alice:1,bob:0"
 // (1 = online, 0 = offline). myName is left out of the list.
 function renderContacts(usersText, myName) {
@@ -47,6 +49,8 @@ function renderContacts(usersText, myName) {
     var parts = entries[i].split(":");
     var name = parts[0];
     var online = parts[1] === "1";
+
+    onlineUsers[name] = online;  // remembered for the double tick
 
     if (name === "" || name === myName) {
       continue;
@@ -80,7 +84,7 @@ var chats = {};
 var seenIds = {};      // every message id we already showed (prevents duplicates)
 var currentChat = "";  // name of the conversation that is open
 
-// Adds a message to a chat. status is "pending" (waiting) or "sent" (confirmed).
+// Adds a message to a chat. status is "pending", "sent" or "delivered".
 function addMessage(chatName, id, from, body, status) {
   if (seenIds[id]) {
     return;  // already shown, ignore the duplicate
@@ -98,11 +102,19 @@ function addMessage(chatName, id, from, body, status) {
 }
 
 // Changes the status of one message (used when the server's ACK arrives).
+// "sent" becomes "delivered" when the other person is online right now.
 function setStatus(id, status) {
   for (var name in chats) {
     for (var i = 0; i < chats[name].length; i++) {
       if (chats[name][i].id === id) {
-        chats[name][i].status = status;
+        var newStatus = status;
+        if (status === "sent" && name.charAt(0) !== "#" && onlineUsers[name]) {
+          newStatus = "delivered";
+        }
+        // never go backwards from delivered to sent
+        if (chats[name][i].status !== "delivered") {
+          chats[name][i].status = newStatus;
+        }
       }
     }
   }
@@ -126,7 +138,13 @@ function renderMessages() {
     if (mine) {
       var tick = document.createElement("span");
       tick.className = "tick";
-      tick.textContent = (m.status === "sent") ? "\u2713" : "\u23F3";
+      if (m.status === "delivered") {
+        tick.textContent = "\u2713\u2713";   // stored and the other person was online
+      } else if (m.status === "sent") {
+        tick.textContent = "\u2713";         // stored on the server
+      } else {
+        tick.textContent = "\u23F3";         // waiting for the server
+      }
       bubble.appendChild(tick);
     }
 
