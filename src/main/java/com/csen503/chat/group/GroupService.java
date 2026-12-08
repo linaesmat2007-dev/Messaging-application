@@ -1,34 +1,38 @@
 package com.csen503.chat.group;
 
-import java.util.Set;
-
 import org.springframework.stereotype.Service;
+import java.util.*;
+import java.util.stream.Collectors;
 
-/**
- * PLACEHOLDER created by Member 1 so the project compiles from day one.
- * OWNER: Member 2 — group chat (additional feature). Keep these method names and parameters,
- * because ChatSocketHandler and MessageRouter call them. Group names are passed WITHOUT the "#".
- */
+/** Group logic. Method names are fixed by Lina's code: do not rename them. */
 @Service
 public class GroupService {
+    private final GroupRepository repo;
 
-    /** Create a group. Returns the final member set, or null if the name is taken / invalid. */
+    public GroupService(GroupRepository repo) { this.repo = repo; }
+
+    /** Creates a group. Returns its members, or null if the name is invalid or already taken. */
     public Set<String> create(String name, String creator, Set<String> members) {
-        return null; // TODO Member 2
+        if (name == null || !name.matches("[A-Za-z0-9_]{1,20}")) return null;  // 1-20 letters/digits/_
+        if (repo.existsById(name)) return null;                                // name already used
+        Set<String> all = new HashSet<>(members);
+        all.add(creator);                                                      // creator is always a member
+        repo.save(new ChatGroup(name, creator, all));
+        return all;
     }
 
-    /** All usernames in the group (empty set if the group does not exist). */
+    /** Members of a group, or an empty set if it doesn't exist. */
     public Set<String> membersOf(String name) {
-        return Set.of(); // TODO Member 2
+        return repo.findById(name).map(g -> (Set<String>) new HashSet<>(g.getMembers())).orElse(Set.of());
     }
 
-    /** True if user is a member of the group. */
     public boolean isMember(String name, String user) {
-        return false; // TODO Member 2
+        return repo.findById(name).map(g -> g.getMembers().contains(user)).orElse(false);
     }
 
-    /** Names of all groups the user belongs to. */
+    /** Names (without '#') of all groups the user belongs to. */
     public Set<String> groupsOf(String user) {
-        return Set.of(); // TODO Member 2
+        return repo.findByMembersContaining(user).stream()
+                .map(ChatGroup::getName).collect(Collectors.toSet());
     }
 }
