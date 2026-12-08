@@ -24,16 +24,27 @@ body {
   justify-content: center;
 }
 
-/* ---------- Login card ---------- */
-#login-screen {
+.hidden {
+  display: none !important;
+}
+
+/* ---------- Shared card look (login + contacts) ---------- */
+#login-screen,
+#contacts-screen {
+  position: relative;
+  z-index: 1;
   width: 90%;
   max-width: 360px;
   background: white;
-  padding: 28px 24px;
   border-radius: 24px;
   box-shadow: 0 10px 30px rgba(60, 0, 5, 0.5);
   display: flex;
   flex-direction: column;
+}
+
+/* ---------- Login screen ---------- */
+#login-screen {
+  padding: 28px 24px;
   gap: 12px;
 }
 
@@ -43,7 +54,6 @@ body {
   color: var(--red);
 }
 
-/* ---------- Inputs ---------- */
 input,
 select {
   padding: 12px 14px;
@@ -58,7 +68,6 @@ select:focus {
   border-color: var(--red);
 }
 
-/* ---------- Buttons (Login and Register) ---------- */
 button {
   padding: 12px;
   font-size: 16px;
@@ -74,7 +83,6 @@ button:active {
   transform: scale(0.97);
 }
 
-/* ---------- Error message ---------- */
 #login-error {
   margin: 0;
   min-height: 20px;
@@ -83,6 +91,86 @@ button:active {
   font-size: 14px;
 }
 
+/* ---------- Contacts screen ---------- */
+#contacts-screen {
+  height: 80vh;
+  max-height: 620px;
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--red);
+  color: white;
+}
+
+.topbar h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+#logout-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+#contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.contact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.contact:hover {
+  background: #f8e9eb;
+}
+
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--red);
+  color: white;
+  font-weight: bold;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.contact-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c9c9c9;
+}
+
+.dot.online {
+  background: #2ecc71;
+}
+
+#new-group-btn {
+  margin: 12px;
+}
 
 /* ---------- Falling snow ---------- */
 #snow {
@@ -113,13 +201,6 @@ button:active {
   }
 }
 
-/* Keep the login card above the snow */
-#login-screen {
-  position: relative;
-  z-index: 1;
-}
-
-/* Turn snow off for people who prefer less motion */
 @media (prefers-reduced-motion: reduce) {
   #snow {
     display: none;

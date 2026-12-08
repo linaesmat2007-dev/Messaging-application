@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TEA</title>
+  <title>Tea</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 
-  <!-- LOGIN SCREEN -->
+  <!-- SCREEN 1: LOGIN -->
   <div id="login-screen">
-    <h1>TEA</h1>
+    <h1>Tea</h1>
 
     <input id="username" type="text" placeholder="Username" maxlength="20">
     <input id="password" type="password" placeholder="Password">
@@ -24,6 +24,18 @@
     <button id="register-btn">Register</button>
 
     <p id="login-error"></p>
+  </div>
+
+  <!-- SCREEN 2: CONTACTS (hidden until login succeeds) -->
+  <div id="contacts-screen" class="hidden">
+    <div class="topbar">
+      <h2 id="my-name">Tea</h2>
+      <button id="logout-btn">Logout</button>
+    </div>
+
+    <ul id="contact-list"></ul>
+
+    <button id="new-group-btn">+ New group</button>
   </div>
 
   <!-- Order matters: protocol.js (M2) first, then ui.js, then app.js -->
