@@ -74,6 +74,3 @@ function renderContacts(usersText, myName) {
   }
 }
 
-// ---------- TEMPORARY PREVIEW (keep the two lines below commented out) ----------
-// showScreen("contacts-screen");
-// renderContacts("rokia:1,lina:1,omar:0,sara:1,nour:0", "rokia");

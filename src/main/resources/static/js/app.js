@@ -67,7 +67,12 @@ function connectAndSend(type) {
     return;
   }
   if (location.protocol === "file:") {
-    setError("Open this page from the server (http://...), not as a file");
+    // DEMO MODE (no server): pretend the server accepted the login
+    myName = name;
+    el("my-name").textContent = myName;
+    setError("");
+    showScreen("contacts-screen");
+    renderContacts("rokia:1,lina:1,omar:0,sara:1,nour:0", myName);
     return;
   }
 
