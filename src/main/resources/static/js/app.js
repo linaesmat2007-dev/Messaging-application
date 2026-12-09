@@ -1,4 +1,3 @@
-
 // Member 4: app logic
 //
 // Message status:
@@ -118,7 +117,6 @@ function sendMsg(msg) {
 // Receipts already accepted by the socket ("READ:<id>"): never sent twice.
 var sentReceipts = {};
 // Receipts that could not be sent (we were offline): flushed right after the next login.
-var sentReceipts = {};
 var pendingReceipts = [];
 
 function queueReceipt(key, receipt) {
@@ -190,9 +188,9 @@ function flushReceipts() {
   }
 }
 
-// Marks every received message of the open direct chat as read.
+// Marks every received message of the open chat (direct or group) as read.
 function markOpenChatRead() {
-  if (currentChat === "" || currentChat.charAt(0) === "#" ||
+  if (currentChat === "" ||
       el("chat-screen").classList.contains("hidden")) {
     return;
   }
@@ -217,6 +215,7 @@ function sendDeliveredReceipt(originalMessageId, originalSender) {
   sendReceipt("DELIVERED", originalMessageId, originalSender);
 }
 
+// Sends a READ receipt to whoever wrote the message (direct chats AND groups).
 function sendReadReceipt(originalMessageId) {
   for (var chatName in chats) {
     var list = chats[chatName] || [];
@@ -225,24 +224,17 @@ function sendReadReceipt(originalMessageId) {
       var message = list[i];
 
       if (message.id === originalMessageId && message.from !== myName) {
-        if (chatName.charAt(0) !== "#") {
-          sendReceipt("READ", originalMessageId, message.from);
-        }
+        sendReceipt("READ", originalMessageId, message.from);
         return;
       }
     }
   }
 }
 
-// Group messages have no per-member receipts: the server ACK gives them one tick.
-// Re-send receipts for incoming direct messages after history has loaded.
+// Re-send receipts for incoming messages after history has loaded.
 // This recovers receipts that may have been lost during a disconnection.
 function resendReceiptsFromHistory() {
   for (var chatName in chats) {
-    if (chatName.charAt(0) === "#") {
-      continue;
-    }
-
     var list = chats[chatName] || [];
 
     for (var i = 0; i < list.length; i++) {
@@ -252,7 +244,10 @@ function resendReceiptsFromHistory() {
         continue;
       }
 
-      sendDeliveredReceipt(message.id, message.from);
+      // DELIVERED is only used in direct chats; groups only use READ.
+      if (chatName.charAt(0) !== "#") {
+        sendDeliveredReceipt(message.id, message.from);
+      }
 
       if (chatName === currentChat &&
           !el("chat-screen").classList.contains("hidden") &&
@@ -277,6 +272,149 @@ function markGroupMessageStored(id) {
     }
   }
 }
+
+// ---------- Group read ticks (like WhatsApp) ----------
+// The server forwards every member's READ receipt to the original sender.
+// The sender collects the readers of each of its group messages and shows
+// two ticks only when ALL other members have read it.
+// One tick (delivered) = the server stored the message.
+var groupReaders = {};   // message id -> { username: true }
+
+// Returns true if the id belongs to a group message (handled here), false otherwise.
+function markGroupRead(id, reader) {
+  for (var name in chats) {
+    if (name.charAt(0) !== "#") {
+      continue;
+    }
+
+    for (var i = 0; i < chats[name].length; i++) {
+      var m = chats[name][i];
+
+      if (m.id !== id) {
+        continue;
+      }
+
+      if (m.from !== myName) {
+        return true;   // not my message: nothing to show
+      }
+
+      if (!groupReaders[id]) {
+        groupReaders[id] = {};
+      }
+
+      groupReaders[id][reader] = true;
+
+      var members = groups[name] || [];
+      var others = 0;
+      var allRead = true;
+
+      for (var j = 0; j < members.length; j++) {
+        if (members[j] === "" || members[j] === myName) {
+          continue;
+        }
+
+        others++;
+
+        if (!groupReaders[id][members[j]]) {
+          allRead = false;
+        }
+      }
+
+      // setStatus never goes backwards, so once "read" it stays at two ticks.
+      if (others > 0 && allRead) {
+        setStatus(id, "read");
+      }
+
+      return true;
+    }
+  }
+
+  return false;   // not a group message
+}
+
+// ---------- Stats panel (group vs direct delivery time) ----------
+// Hidden measuring tool: tap the page title (Tea / chat name) 5 times to open it.
+// For every LIVE message we receive: delay = Date.now() - msg.ts (the sender's clock).
+// Use two tabs on the SAME laptop so both times come from one clock.
+var historyDone = false;                 // true after HISTORY_END (old messages are not measured)
+var statsDirect = [];
+var statsGroup = [];
+
+function recordDelay(msg) {
+  var delay = Date.now() - msg.ts;
+
+  if (msg.to.charAt(0) === "#") {
+    statsGroup.push(delay);
+  } else {
+    statsDirect.push(delay);
+  }
+
+  if (el("stats-panel") && el("stats-panel").style.display === "block") {
+    renderStats();
+  }
+}
+
+function statsLine(label, list) {
+  if (list.length === 0) {
+    return label + ": no messages yet";
+  }
+
+  var sum = 0;
+  var min = list[0];
+  var max = list[0];
+
+  for (var i = 0; i < list.length; i++) {
+    sum += list[i];
+    if (list[i] < min) { min = list[i]; }
+    if (list[i] > max) { max = list[i]; }
+  }
+
+  return label + ": n=" + list.length + "  avg=" + (sum / list.length).toFixed(1) +
+    " ms  min=" + min + " ms  max=" + max + " ms";
+}
+
+function renderStats() {
+  var panel = el("stats-panel");
+
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "stats-panel";
+    panel.style.cssText = "display:none;position:fixed;left:8px;right:8px;bottom:8px;" +
+      "z-index:9999;background:#222;color:#fff;font:13px monospace;padding:10px;" +
+      "border-radius:10px;white-space:pre-wrap;";
+    document.body.appendChild(panel);
+
+    panel.onclick = function () {
+      statsDirect = [];
+      statsGroup = [];
+      renderStats();
+    };
+  }
+
+  panel.textContent = "Delivery time (tap here to reset)\n" +
+    statsLine("Direct", statsDirect) + "\n" +
+    statsLine("Group ", statsGroup);
+}
+
+var titleTaps = 0;
+var titleTapTimer = null;
+
+document.addEventListener("click", function (event) {
+  if (!event.target.closest || !event.target.closest("h1, h2")) {
+    return;
+  }
+
+  titleTaps++;
+  clearTimeout(titleTapTimer);
+  titleTapTimer = setTimeout(function () { titleTaps = 0; }, 2000);
+
+  if (titleTaps >= 5) {
+    titleTaps = 0;
+    renderStats();
+    var panel = el("stats-panel");
+    panel.style.display = panel.style.display === "block" ? "none" : "block";
+  }
+});
 
 // ---------- Outbox ----------
 
@@ -504,6 +642,9 @@ function handleServerMessage(msg) {
     // A new connection must be allowed to retry old receipts.
     sentReceipts = {};
 
+    // Messages that arrive from now until HISTORY_END are old ones: do not measure them.
+    historyDone = false;
+
     el("my-name").textContent = myName;
     setError("");
     setBanner("");
@@ -545,15 +686,22 @@ function handleServerMessage(msg) {
       : (msg.from === myName ? msg.to : msg.from);
 
     // Direct messages start as pending and get ticks from receipts.
-    // Group messages have no receipts: one tick = stored on the server.
+    // Own group messages start at one tick (stored); two ticks when every member has read.
     var isOwnGroupMsg = msg.from === myName && chat.charAt(0) === "#";
-    addMessage(chat, msg.id, msg.from, msg.body, isOwnGroupMsg ? "delivered" : "pending");
+    var isNew = addMessage(chat, msg.id, msg.from, msg.body, isOwnGroupMsg ? "delivered" : "pending");
 
     if (msg.from === myName) {
       removeFromOutbox(msg.id);
-    } else if (msg.to.charAt(0) !== "#") {
-      sendDeliveredReceipt(msg.id, msg.from);
+    } else {
+      if (isNew && historyDone) {
+        recordDelay(msg);   // live message: measure its delivery time
+      }
 
+      if (msg.to.charAt(0) !== "#") {
+        sendDeliveredReceipt(msg.id, msg.from);   // direct chats only
+      }
+
+      // Direct or group: if this chat is open and visible, it counts as read.
       if (currentChat === chat &&
           !el("chat-screen").classList.contains("hidden")) {
         markIncomingMessageAsRead(msg.id, chat);
@@ -577,10 +725,14 @@ function handleServerMessage(msg) {
     setStatus(msg.id, "delivered");
 
   } else if (msg.type === "READ") {
-    setStatus(msg.id, "read");
+    // Group message: msg.from is the member who read it. Direct chat: as before.
+    if (!markGroupRead(msg.id, msg.from)) {
+      setStatus(msg.id, "read");
+    }
 
   } else if (msg.type === "HISTORY_END") {
     console.log("History loaded:", msg.body);
+    historyDone = true;
 
     // History is complete; retry receipts for all incoming direct messages.
     resendReceiptsFromHistory();
@@ -609,6 +761,7 @@ function resetState() {
 
   chats = {};
   seenIds = {};
+  groupReaders = {};
   groups = {};
   onlineUsers = {};
   currentChat = "";

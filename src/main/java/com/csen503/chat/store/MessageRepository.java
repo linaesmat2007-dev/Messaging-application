@@ -43,4 +43,10 @@ public interface MessageRepository extends JpaRepository<StoredMessage, Long> {
     @Query("select m from StoredMessage m where m.fromUser = :user and m.status > 0 "
          + "and m.toUser not like '#%' order by m.seq")
     List<StoredMessage> receiptsFor(@Param("user") String user);
+
+    // Group messages this user SENT that at least one member has already read.
+    // Used to restore the group read ticks after the sender was offline or logged in on a new device.
+    @Query("select m from StoredMessage m where m.fromUser = :user and m.toUser like '#%' "
+         + "and m.readBy is not null order by m.seq")
+    List<StoredMessage> groupReceiptsFor(@Param("user") String user);
 }

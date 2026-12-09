@@ -38,6 +38,11 @@ public class StoredMessage {
     // Only ever increases. Nullable so rows created before this column existed still load (null = 0).
     private Integer status = 0;
 
+    // Group messages only: usernames of the members who have read it, separated by commas.
+    // Nullable, so old rows still load (null = nobody has read it yet).
+    @Column(length = 2000)
+    private String readBy;
+
     protected StoredMessage() {}
 
     public StoredMessage(String msgId, String fromUser, String toUser,
@@ -58,6 +63,8 @@ public class StoredMessage {
     public long getServerTime() { return serverTime; }
     public String getBody() { return body; }
     public int getStatus() { return status == null ? 0 : status; }
+    public String getReadBy() { return readBy; }
+    public void setReadBy(String readBy) { this.readBy = readBy; }
 
         /** Turns this database row back into the shared ChatMessage object (type MSG). */
     public ChatMessage toChatMessage() {

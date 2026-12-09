@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -213,19 +214,34 @@ public class ChatSocketHandler extends TextWebSocketHandler {
 
     /**
      * Delivery / read receipt: stored once, forwarded to the original sender only if the status rose.
+     * Direct chats keep a status level; group messages keep the list of members who read them.
      * The status lives in the database, so ticks survive logouts, restarts and new devices.
      */
     private void handleReceipt(ClientConnection connection, ChatMessage receipt) {
         String recipient = connection.getUsername();
         if (receipt.getId().isBlank() || receipt.getTo().startsWith("#")) {
-            return; // group receipts are not tracked
+            return;
         }
+
+        // Group message: only READ is tracked. Remember who read it (in the database) and forward
+        // the receipt to the original sender, who shows two ticks once ALL members have read it.
+        Optional<String> group = messageStore.groupOf(receipt.getId());
+        if (group.isPresent()) {
+            if (receipt.getType() == MessageType.READ) {
+                messageStore.markGroupRead(receipt.getId(), recipient, groupService.membersOf(group.get()))
+                        .ifPresent(sender -> router.sendToUser(sender, new ChatMessage(MessageType.READ,
+                                receipt.getId(), 0, recipient, sender, receipt.getTs(), "")));
+            }
+            return;
+        }
+
+        // Direct message: stored once, forwarded only if the status rose.
         messageStore.markStatus(receipt.getId(), recipient, receipt.getType()).ifPresent(sender ->
                 router.sendToUser(sender, new ChatMessage(receipt.getType(), receipt.getId(), 0,
                         recipient, sender, receipt.getTs(), "")));
     }
 
-    /** Offline sync: send every stored message newer than afterSeq, then the sender's receipts, then HISTORY_END. */
+    /** Offline sync: send every stored message newer than afterSeq, then the sender's receipts (direct + group), then HISTORY_END. */
     private void sendHistory(ClientConnection connection, long afterSeq) {
         String user = connection.getUsername();
         List<ChatMessage> history = messageStore.historyFor(user, afterSeq, groupService.groupsOf(user));
@@ -234,6 +250,9 @@ public class ChatSocketHandler extends TextWebSocketHandler {
         }
         for (ChatMessage receipt : messageStore.receiptsFor(user)) {
             connection.send(receipt); // restores one/two ticks on messages this user sent
+        }
+        for (ChatMessage receipt : messageStore.groupReceiptsFor(user)) {
+            connection.send(receipt); // restores the group read ticks (the page counts the readers)
         }
         connection.send(ChatMessage.fromServer(MessageType.HISTORY_END, user, String.valueOf(history.size())));
     }

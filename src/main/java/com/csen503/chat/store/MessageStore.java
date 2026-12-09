@@ -1,6 +1,7 @@
 package com.csen503.chat.store;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -82,6 +83,64 @@ public class MessageStore {
             return Optional.empty();
         }
         return messages.findByMsgId(msgId).map(StoredMessage::getFromUser);
+    }
+
+    /** If msgId is a stored GROUP message, returns the group name (without the #), otherwise empty. */
+    public Optional<String> groupOf(String msgId) {
+        return messages.findByMsgId(msgId)
+                .map(StoredMessage::getToUser)
+                .filter(to -> to.startsWith("#"))
+                .map(to -> to.substring(1));
+    }
+
+    /**
+     * Record that {@code reader} has read the group message {@code msgId}.
+     * Returns the original sender's username if this reader is NEW (so the caller forwards the READ
+     * receipt), or empty if it was ignored: unknown id, not a group message, the reader is the sender
+     * or not a member, or this reader was already recorded (no duplicates).
+     */
+    // synchronized: two members reading at the same moment must not overwrite each other's entry.
+    public synchronized Optional<String> markGroupRead(String msgId, String reader, Set<String> members) {
+        Optional<StoredMessage> found = messages.findByMsgId(msgId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        StoredMessage row = found.get();
+        if (!row.getToUser().startsWith("#")
+                || row.getFromUser().equals(reader)
+                || !members.contains(reader)) {
+            return Optional.empty();
+        }
+
+        Set<String> readers = new LinkedHashSet<>();
+        if (row.getReadBy() != null && !row.getReadBy().isEmpty()) {
+            readers.addAll(List.of(row.getReadBy().split(",")));
+        }
+        if (!readers.add(reader)) {
+            return Optional.empty(); // this member was already counted
+        }
+        row.setReadBy(String.join(",", readers));
+        messages.save(row);
+        return Optional.of(row.getFromUser());
+    }
+
+    /**
+     * One READ receipt per (member, group message) for every group message the user sent that members
+     * have already read. Sent after history, so the sender's group ticks are right after a refresh,
+     * a new device, or reads that happened while the sender was offline.
+     */
+    public List<ChatMessage> groupReceiptsFor(String username) {
+        long now = System.currentTimeMillis();
+        List<ChatMessage> receipts = new ArrayList<>();
+        for (StoredMessage m : messages.groupReceiptsFor(username)) {
+            for (String reader : m.getReadBy().split(",")) {
+                if (!reader.isEmpty()) {
+                    receipts.add(new ChatMessage(MessageType.READ, m.getMsgId(), 0,
+                            reader, m.getFromUser(), now, ""));
+                }
+            }
+        }
+        return receipts;
     }
 
     /**

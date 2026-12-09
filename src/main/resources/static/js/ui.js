@@ -208,8 +208,8 @@ function openChat(name) {
   renderMessages();
   showScreen("chat-screen");
 
-  // Opening a direct conversation marks its received messages as read.
-  if (name.charAt(0) !== "#" && typeof sendReadReceipt === "function") {
+  // Opening a conversation (direct or group) marks its received messages as read.
+  if (typeof sendReadReceipt === "function") {
     var list = chats[name] || [];
 
     for (var i = 0; i < list.length; i++) {
