@@ -1,3 +1,4 @@
+
 // Member 4: app logic
 //
 // Message status:
@@ -117,6 +118,7 @@ function sendMsg(msg) {
 // Receipts already accepted by the socket ("READ:<id>"): never sent twice.
 var sentReceipts = {};
 // Receipts that could not be sent (we were offline): flushed right after the next login.
+var sentReceipts = {};
 var pendingReceipts = [];
 
 function queueReceipt(key, receipt) {
@@ -125,6 +127,7 @@ function queueReceipt(key, receipt) {
       return;
     }
   }
+
   pendingReceipts.push({ key: key, receipt: receipt });
 }
 
@@ -215,7 +218,6 @@ function sendDeliveredReceipt(originalMessageId, originalSender) {
 }
 
 function sendReadReceipt(originalMessageId) {
-  // Find the original sender using the message stored in the chat.
   for (var chatName in chats) {
     var list = chats[chatName] || [];
 
@@ -233,6 +235,34 @@ function sendReadReceipt(originalMessageId) {
 }
 
 // Group messages have no per-member receipts: the server ACK gives them one tick.
+// Re-send receipts for incoming direct messages after history has loaded.
+// This recovers receipts that may have been lost during a disconnection.
+function resendReceiptsFromHistory() {
+  for (var chatName in chats) {
+    if (chatName.charAt(0) === "#") {
+      continue;
+    }
+
+    var list = chats[chatName] || [];
+
+    for (var i = 0; i < list.length; i++) {
+      var message = list[i];
+
+      if (message.from === myName) {
+        continue;
+      }
+
+      sendDeliveredReceipt(message.id, message.from);
+
+      if (chatName === currentChat &&
+          !el("chat-screen").classList.contains("hidden") &&
+          !document.hidden) {
+        sendReadReceipt(message.id);
+      }
+    }
+  }
+}
+
 function markGroupMessageStored(id) {
   for (var name in chats) {
     if (name.charAt(0) !== "#") {
@@ -294,7 +324,6 @@ function connectAndSend(type) {
     return;
   }
 
-  // Demo mode: page opened as a file, no server.
   if (location.protocol === "file:") {
     myName = name;
     el("my-name").textContent = myName;
@@ -472,6 +501,9 @@ function handleServerMessage(msg) {
     authType = "LOGIN";
     reconnectDelay = 1000;
 
+    // A new connection must be allowed to retry old receipts.
+    sentReceipts = {};
+
     el("my-name").textContent = myName;
     setError("");
     setBanner("");
@@ -518,13 +550,10 @@ function handleServerMessage(msg) {
     addMessage(chat, msg.id, msg.from, msg.body, isOwnGroupMsg ? "delivered" : "pending");
 
     if (msg.from === myName) {
-      // This is our own message echoed back by the server.
       removeFromOutbox(msg.id);
     } else if (msg.to.charAt(0) !== "#") {
-      // A direct message reached this device.
       sendDeliveredReceipt(msg.id, msg.from);
 
-      // If its conversation is already open, mark it read too.
       if (currentChat === chat &&
           !el("chat-screen").classList.contains("hidden")) {
         markIncomingMessageAsRead(msg.id, chat);
@@ -536,21 +565,25 @@ function handleServerMessage(msg) {
     }
 
   } else if (msg.type === "ACK") {
-    // ACK means the server stored the message.
-    // It does not mean the recipient received or read it.
     removeFromOutbox(msg.id);
     markGroupMessageStored(msg.id);
 
+    // Keep the sync cursor up to date with our own sent messages too.
+    if (msg.seq > lastSeq) {
+      lastSeq = msg.seq;
+    }
+
   } else if (msg.type === "DELIVERED") {
-    // The recipient's device received the original message.
     setStatus(msg.id, "delivered");
 
   } else if (msg.type === "READ") {
-    // The recipient viewed the original message.
     setStatus(msg.id, "read");
 
   } else if (msg.type === "HISTORY_END") {
     console.log("History loaded:", msg.body);
+
+    // History is complete; retry receipts for all incoming direct messages.
+    resendReceiptsFromHistory();
 
   } else if (msg.type === "PONG") {
     // lastHeard was already updated in onmessage.
@@ -567,7 +600,6 @@ el("register-btn").onclick = function () {
   connectAndSend("REGISTER");
 };
 
-// Clears everything of the current user, so the next person starts clean.
 function resetState() {
   lastSeq = 0;
   outbox = [];
@@ -612,7 +644,6 @@ function sendChat() {
   addMessage(chatName, msg.id, myName, text, "pending");
   input.value = "";
 
-  // Demo mode (no server).
   if (location.protocol === "file:") {
     setTimeout(function () {
       setStatus(msg.id, "delivered");
@@ -632,7 +663,6 @@ function sendChat() {
     return;
   }
 
-  // Keep it in the outbox until the server ACK arrives.
   outbox.push(msg);
   trySend(msg);
 }
