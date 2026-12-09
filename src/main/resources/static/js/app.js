@@ -440,9 +440,62 @@ function removeFromOutbox(id) {
   for (var i = 0; i < outbox.length; i++) {
     if (outbox[i].id === id) {
       outbox.splice(i, 1);
+      saveOutbox();   // keep the saved copy in step with the in-memory outbox
       return;
     }
   }
+}
+
+// ---------- Outbox persistence (localStorage) ----------
+// Unsent messages are saved in the browser, one list per user, so they are not lost
+// if the page is reloaded or closed before the server's ACK arrives.
+
+function outboxKey() {
+  return "tea_outbox_" + myName;
+}
+
+function saveOutbox() {
+  try {
+    localStorage.setItem(outboxKey(), JSON.stringify(outbox));
+  } catch (e) {
+    console.warn("Could not save the outbox:", e.message);   // storage full or blocked
+  }
+}
+
+// Called after login: puts the saved unsent messages back into the outbox and the chat.
+function loadOutbox() {
+  var saved = [];
+
+  try {
+    saved = JSON.parse(localStorage.getItem(outboxKey()) || "[]");
+  } catch (e) {
+    return;
+  }
+
+  var dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+
+  for (var i = 0; i < saved.length; i++) {
+    var m = saved[i];
+
+    if (!m || !m.id || !m.to || m.ts < dayAgo) {
+      continue;   // broken or older than a day: drop it
+    }
+
+    var already = false;
+
+    for (var j = 0; j < outbox.length; j++) {
+      if (outbox[j].id === m.id) {
+        already = true;
+      }
+    }
+
+    if (!already) {
+      outbox.push(m);
+      addMessage(m.to, m.id, myName, m.body, "pending");   // show it again with the clock
+    }
+  }
+
+  saveOutbox();
 }
 
 // ---------- Connecting ----------
@@ -654,6 +707,7 @@ function handleServerMessage(msg) {
     }
 
     startHeartbeat();
+    loadOutbox();     // bring back unsent messages saved before a reload
     flushOutbox();
     flushReceipts();
 
@@ -817,6 +871,7 @@ function sendChat() {
   }
 
   outbox.push(msg);
+  saveOutbox();     // survive a page reload until the server's ACK
   trySend(msg);
 }
 
