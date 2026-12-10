@@ -42,6 +42,33 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 - Observation: …
 
+## Client & User Interface (Member 4)
+- Single-page web app served by the server: nothing to install on phones.
+- Screens: login/register with protocol picker (JSON / CHT/1), contacts (online dots) and groups, one chat log per person or group, group creation.
+- Safe rendering with textContent (no HTML injection); ids without crypto.randomUUID (not available on plain http).
+- Auto-reconnect: back-off 1 s → 2 s → 4 s → max 5 s; reconnect on the browser's "online" event; PING every 4 s, connection treated as lost after 10 s of silence.
+- Client reliability: outbox until ACK, re-send after reconnect, duplicates ignored by id, lastSeq sent at login.
+
+## Extra: Delivery and Read Receipts (Member 4)
+- Direct chats: ⏳ pending → ✓ delivered (receiver's phone got it) → ✓✓ read (receiver opened the chat).
+- Receipts are DELIVERED / READ messages; the server stores the level (0/1/2), only ever raises it, and forwards it to the sender.
+- Stored in the database → ticks survive logouts, restarts and new devices (resent at login).
+- Groups: no per-member receipts; ✓ means the server stored the message.
+
+## Performance 4: Group vs Direct Delivery (additional-functionality comparison, Member 4)
+- Method: two tabs on the same laptop (one clock); 30 direct + 30 group messages (group of 4); delay = receive time − msg.ts.
+
+| Type | Avg (ms) | Min | Max |
+|---|---|---|---|
+| Direct | 365.2 | 45 | 1676 |
+| Group (4 members) | 64.7 | 18 | 322 |
+
+
+- Observation: group messages took 64.7 ms on average vs 365.2 ms for direct messages (300.5 ms / 82.3% faster).
+- Why: the server sends a direct message once, but a group message once per member (fan-out to 4 devices), each encoded with that member's protocol.
+- Trade-off: the extra fan-out work is not noticeable to users, so group chat costs little in speed.
+
+
 ## Team & Contributions
 - Member 1 (Lina): project setup, network & transport layers, server metrics + dashboard, latency measurement.
 - Member 2 (Martina): JSON and CHT/1 protocols (Java + JS), codec tests, group chat server, protocol comparison.
