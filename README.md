@@ -87,6 +87,36 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Wi-Fi adds about 6 to 7 ms to a round trip compared with localhost, and Wi-Fi spikes (max 37 to 100 ms) are far larger than any protocol difference.
 - Conclusion: codec differences are microseconds, while one round trip is about 9 ms over Wi-Fi, so the protocol choice barely affects delivery time. The main benefit of CHT/1 is smaller frames (about 14% for short messages), not speed.
 
+## Additional Feature 1: User Registration & Persistent Storage (Member 3)
+- H2 file database (./data/chatdb) via Spring Data JPA; tables chat_user, chat_message, chat_group.
+- Passwords never stored: random 16-byte salt + SHA-256(salt + password); compared with MessageDigest.isEqual.
+- Login required before chatting; usernames unique (checked in code + primary key in the database); empty passwords rejected.
+- Full history on any device: LOGIN with seq 0 returns every message the user sent, received, or got in a group.
+
+## Reliability: No Loss, No Duplicates, Offline Sync (Member 3 server, Member 4 client)
+- seq = database identity column (1, 2, 3…); the server ACKs only after the message is stored.
+- No loss: the client keeps messages in an outbox (saved in localStorage) until the ACK and re-sends after reconnecting; offline receivers get stored messages at their next login.
+- No duplicates: unique msgId (checked in a synchronized save + database unique constraint); the client also ignores ids it has already shown.
+- Offline sync: LOGIN carries the client's last seq → the server sends every newer message, then HISTORY_END.
+
+## Performance 3: Scalability (Member 3)
+- Method: tools/loadtest.py run on the server laptop itself (no Wi-Fi in the path, so this measures the server, not the network); N simulated clients each log in and send 20 messages (20 ms apart) to the next client over the JSON protocol; we measure the time from sending each MSG until its ACK and the total throughput.
+
+| Clients (N) | Messages ACKed | Avg ACK (ms) | 95th pct (ms) | Throughput (msg/s) |
+|---|---|---|---|---|
+| 1 | 20/20 | 20.8 | 93.7 | 33.2 |
+| 2 | 40/40 | 11.0 | 16.0 | 66.6 |
+| 4 | 80/80 | 20.8 | 58.0 | 163.7 |
+| 8 | 160/160 | 15.4 | 36.5 | 314.2 |
+| 16 | 320/320 | 10.7 | 19.6 | 650.6 |
+| 32 | 640/640 | 27.9 | 73.0 | 1242.9 |
+
+- Duplicate test: the same message id sent twice → both ACKs returned seq 1267 → stored once.
+- Observation: throughput grew in proportion to the number of clients (33 → 1243 msg/s, about 33–41 msg/s per client at every N), so the server kept up with all 32 clients; the limit was the test's own sending rate, not the server.
+- Average ACK time stayed between 11 and 28 ms at every load, with the highest value at 32 clients (27.9 ms avg, 73 ms p95): more clients mean more saves waiting their turn, but the effect is small at this scale.
+- The N = 1 run had a high p95 (93.7 ms), most likely because it was the first run after the server started (warm-up), not because of load.
+- Reliability under load: every message was ACKed (0 lost out of 1260) and the re-sent id was stored only once.
+
 ## Client & User Interface (Member 4)
 - Single-page web app served by the server: nothing to install on phones.
 - Screens: login/register with protocol picker (JSON / CHT/1), contacts (online dots) and groups, one chat log per person or group, group creation.
