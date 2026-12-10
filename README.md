@@ -3,9 +3,23 @@
 Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 ## How to run
-- Windows: `.\mvnw.cmd spring-boot:run`
-- Mac/Linux: `./mvnw spring-boot:run`
-- Open the address printed in the console on each phone.
+- Requirements: JDK 17+ on the laptop (Maven comes with the wrapper); phones only need a browser.
+- Windows: `.\mvnw.cmd spring-boot:run` · Mac/Linux: `./mvnw spring-boot:run` (from the project folder)
+- Open the `http://<laptop-ip>:8080` address printed in the console on each phone, pick JSON or CHT/1, Register.
+- Dashboard: `http://<laptop-ip>:8080/dashboard.html` · Tests: `.\mvnw.cmd test` · Load test: `python tools/loadtest.py <ip> <clients> <messages>`
+- Firewall must allow Java on Private networks; fresh start = stop the server and delete `data/`.
+
+## Project structure
+| Folder | Part of the system |
+|---|---|
+| `src/main/java/com/csen503/chat/network/` | Network layer: prints the laptop's LAN addresses |
+| `config/`, `transport/` | Transport: WebSocket endpoints, connection registry, routing, dead-peer detection |
+| `protocol/` | Application layer: `ChatMessage`, `MessageType`, `JsonCodec`, `TextCodec` (CHT/1) |
+| `store/` | Registration (hashed passwords) + persistent messages (H2 + JPA) |
+| `group/` | Group chat |
+| `metrics/` | Live server metrics (`GET /api/metrics`) |
+| `src/main/resources/static/` | Web client (`index.html`, `js/`, `css/`) + `dashboard.html` |
+| `src/test/`, `tools/`, `docs/` | Codec tests, load test, design PDF |
 
 ## Architecture (Member 1)
 - One laptop runs a Spring Boot server (Tomcat, port 8080); phones open the web app from it on the same Wi-Fi/hotspot.
@@ -23,6 +37,7 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Simultaneous clients: one session per phone in a thread-safe SessionRegistry (ConcurrentHashMap); several devices per user.
 - Thread-safe sending with ConcurrentWebSocketSessionDecorator (5 s / 512 KB limits).
 - Graceful close: afterConnectionClosed removes only that session; every send is in try/catch.
+- Dead peers: airplane mode sends no TCP FIN, so phones PING every 4 s and the server drops any connection silent for > 9 s (`ChatSocketHandler.closeIdleConnections`) → the active-connection count falls within ~10 s.
 - On top of TCP: ACK(id, seq) after storing, duplicate detection by id, offline sync by last seq on login.
 
 ## Server Metrics (Member 1)
@@ -47,6 +62,19 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 ## Application-Layer Protocols (Member 2)
 - One message model, 16 types: REGISTER, LOGIN, AUTH_OK, AUTH_FAIL, MSG, ACK, SYNC, HISTORY_END, USERS, GROUP_CREATE, GROUP_INFO, PING, PONG, ERROR, DELIVERED, READ.
+- The 7 fields, same in both protocols:
+
+| Field | Meaning |
+|---|---|
+| type | one of the 16 message types |
+| id | unique id made by the sender; used to drop duplicates; ACK and receipts reuse it |
+| seq | number the server gives a stored MSG (1, 2, 3…); the client sends its last seq at login |
+| from | sender (the server overwrites it on MSG, so nobody can pretend to be someone else) |
+| to | receiver username, or `#group` |
+| ts | sender's clock in ms (latency measurement) |
+| body | text; password for REGISTER/LOGIN; members for GROUP_CREATE/GROUP_INFO; presence for USERS |
+
+- Rules for both: only PING/REGISTER/LOGIN before login; every MSG answered with ACK(id, seq) once stored; names 1–20 `[A-Za-z0-9_]`.
 - Protocol 1, JSON (/ws/json): one object with exactly 7 keys; no missing or extra keys; seq/ts integers, other fields strings; known type only.
   - Example: `{"type":"MSG","id":"lq3k-8f2a","seq":0,"from":"lina","to":"omar","ts":1765000000000,"body":"hi"}`
 - Protocol 2, CHT/1, our own text protocol (/ws/text), modelled on HTTP/SMTP:
@@ -55,11 +83,22 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Encapsulation: both implement ProtocolCodec (encode/decode); same rules in Java and protocol.js; invalid frames → ERROR reply + counted as bad frames.
 - A JSON phone and a CHT/1 phone can chat: the server decodes into one ChatMessage and re-encodes per receiver.
 - Unit tests: round trips (emoji, empty body, body with blank lines) + 11 invalid-frame cases.
+- How the two differ:
+
+| | JSON | CHT/1 |
+|---|---|---|
+| Framing | JSON syntax (braces, quotes) | header lines + `len` (like Content-Length) |
+| Special characters | escaped (`\"`, `\\`, `\n`) | body sent raw; `len` marks where it ends |
+| Size | repeats quoted key names | short fixed headers → ~14% smaller for short messages |
+| Parsing | general JSON parser | split at first empty line, check 6 headers + len |
+| Interoperability | standard, any library | custom, needs our codec |
 
 ## Additional Feature 2: Group Chat (Member 2 server, Member 4 UI)
-- GROUP_CREATE (to = #name, body = members) → stored in chat_group; creator always a member.
-- Messages to #name are routed to every member's devices; non-members are rejected.
-- Group messages are stored like any message → group history and offline sync work automatically.
+- What: create a named group (creator + at least 2 members); every member gets each group message live or after reconnecting; group chats are separate from one-to-one chats.
+- GROUP_CREATE (to = #name, body = members) → stored in chat_group; creator always a member; GROUP_INFO sent to every member (again at each login).
+- Main design decision: ONE stored copy per group message (to = #name), not one per member. Fan-out happens at delivery time to every device of every member, each in its own protocol; offline members get it through the normal seq sync (`to in their groups`) → each missed message exactly once.
+- Only members can send to a group (others get ERROR); chats are keyed by #name, so group messages never appear in one-to-one chats.
+- Known limits: members cannot be added/removed after creation; no admin or delete; group names are global; members are not checked to be registered users; no per-member "delivered" tick.
 
 ## Performance 2: JSON vs CHT/1 (Member 2)
 - Method (codec benchmark): 100,000 encode/decode runs per codec after 10,000 warm-up runs; body sizes 10 / 200 / 2000 chars; median of 6 runs.
@@ -92,6 +131,8 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Passwords never stored: random 16-byte salt + SHA-256(salt + password); compared with MessageDigest.isEqual.
 - Login required before chatting; usernames unique (checked in code + primary key in the database); empty passwords rejected.
 - Full history on any device: LOGIN with seq 0 returns every message the user sent, received, or got in a group.
+- Main design decision: the database's auto-increment key IS the message seq, so "everything after my last seq" gives offline sync, and a new device (last seq 0) gets the full history.
+- Known limits: SHA-256 is fast (bcrypt/Argon2 would resist guessing better); plain ws:// without TLS, so the password crosses the Wi-Fi unencrypted; the page keeps the password in memory to log in again after a reconnect; one embedded database, no replication, no password reset.
 
 ## Reliability: No Loss, No Duplicates, Offline Sync (Member 3 server, Member 4 client)
 - seq = database identity column (1, 2, 3…); the server ACKs only after the message is stored.
@@ -123,6 +164,7 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Safe rendering with textContent (no HTML injection); ids without crypto.randomUUID (not available on plain http).
 - Auto-reconnect: back-off 1 s → 2 s → 4 s → max 5 s; reconnect on the browser's "online" event; PING every 4 s, connection treated as lost after 10 s of silence.
 - Client reliability: outbox until ACK, re-send after reconnect, duplicates ignored by id, lastSeq sent at login.
+- Messages are sent exactly as typed: multi-line box (Shift+Enter on a laptop), no trimming, shown with pre-wrap.
 
 ## Extra: Delivery and Read Receipts (Member 4)
 - Direct chats: ⏳ pending → ✓ delivered (receiver's phone got it) → ✓✓ read (receiver opened the chat).
@@ -140,8 +182,7 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 
 - Observation: group messages took 64.7 ms on average vs 365.2 ms for direct messages (300.5 ms / 82.3% faster).
-- Why: the server sends a direct message once, but a group message once per member (fan-out to 4 devices), each encoded with that member's protocol.
-- Trade-off: the extra fan-out work is not noticeable to users, so group chat costs little in speed.
+- Why: the direct run's max of 1676 ms suggests a hidden (background) tab delaying some messages, which the browser throttles. The setup was not controlled, so this run does not show a real group-vs-direct difference; a group message actually needs more server work (a membership lookup and one send per member device).
 
 
 ## Team & Contributions
