@@ -33,6 +33,7 @@ public class ClientConnection {
     private final ProtocolCodec codec;
     private final MetricsService metrics;
     private volatile String username; // null until LOGIN / REGISTER succeeds
+        private volatile long lastSeen = System.currentTimeMillis(); // last time this phone sent us anything
 
     public ClientConnection(WebSocketSession rawSession, ProtocolCodec codec, MetricsService metrics) {
         this.session = new ConcurrentWebSocketSessionDecorator(rawSession, 5000, 512 * 1024);
@@ -88,6 +89,14 @@ public class ClientConnection {
 
     public void setUsername(String username) {
         this.username = username;
+    }
+        /** Called for every frame received: proves the phone is still there. */
+    public void touch() {
+        lastSeen = System.currentTimeMillis();
+    }
+
+    public long getLastSeen() {
+        return lastSeen;
     }
 
     public boolean isAuthenticated() {

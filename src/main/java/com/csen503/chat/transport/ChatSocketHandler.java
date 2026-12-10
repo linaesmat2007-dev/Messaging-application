@@ -27,6 +27,8 @@ import com.csen503.chat.protocol.ProtocolCodec;
 import com.csen503.chat.protocol.ProtocolException;
 import com.csen503.chat.store.MessageStore;
 import com.csen503.chat.store.UserService;
+import java.util.concurrent.CompletableFuture;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /**
  * THE CORE OF THE TRANSPORT LAYER. Spring calls these four methods for every phone:
@@ -55,6 +57,8 @@ public class ChatSocketHandler extends TextWebSocketHandler {
 
     /** Usernames: 1-20 letters, digits or _ (keeps them safe inside both protocols, and "#" is reserved for groups). */
     private static final Pattern NAME_RULE = Pattern.compile("[A-Za-z0-9_]{1,20}");
+        /** Phones PING every 4 s; a connection silent for longer than this is treated as dead. */
+    private static final long IDLE_TIMEOUT_MS = 9000;
 
     private final Map<String, ProtocolCodec> codecsByName;
     private final SessionRegistry registry;
@@ -104,6 +108,7 @@ public class ChatSocketHandler extends TextWebSocketHandler {
         if (connection == null) {
             return;
         }
+        connection.touch(); // any frame (even a PING) proves the phone is alive
         String raw = text.getPayload();
         metrics.recordIn(connection.getCodec().name(), raw.getBytes(StandardCharsets.UTF_8).length);
 
@@ -310,20 +315,42 @@ public class ChatSocketHandler extends TextWebSocketHandler {
         }
     }
 
-    /**
+        /**
      * GRACEFUL HANDLING OF CLOSED SOCKETS: only this phone's entry is removed.
      * Other connections are not touched, and messages for this user are kept in the database
      * until they come back online.
      */
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-        ClientConnection connection = registry.remove(session.getId());
+        cleanUp(session.getId(), "code=" + status.getCode());
+    }
+
+    /**
+     * DEAD-PEER DETECTION. Airplane mode or lost Wi-Fi sends no TCP FIN, so without this the server
+     * would think the phone is connected for minutes. Every phone PINGs every 4 s, so a connection
+     * silent for more than 9 s is dead: remove it now (count drops at once), close the socket in the background.
+     */
+    @Scheduled(fixedRate = 1000)
+    public void closeIdleConnections() {
+        long now = System.currentTimeMillis();
+        for (ClientConnection connection : registry.all()) {
+            if (now - connection.getLastSeen() > IDLE_TIMEOUT_MS) {
+                cleanUp(connection.getId(), "idle > " + IDLE_TIMEOUT_MS + " ms");
+                // closing a dead socket can block, so never do it on the scheduler thread
+                CompletableFuture.runAsync(() -> connection.closeQuietly(CloseStatus.SESSION_NOT_RELIABLE));
+            }
+        }
+    }
+
+    /** Removes ONE connection. Safe to call twice: registry.remove returns null the second time. */
+    private void cleanUp(String sessionId, String reason) {
+        ClientConnection connection = registry.remove(sessionId);
         if (connection == null) {
-            return; // was rejected before it was registered
+            return; // already removed, or rejected before it was registered
         }
         metrics.recordDisconnect();
-        log.info("DISCONNECT {} ({}) code={} (active: {})",
-                session.getId(), connection.getUsername(), status.getCode(), registry.size());
+        log.info("DISCONNECT {} ({}) {} (active: {})",
+                sessionId, connection.getUsername(), reason, registry.size());
         if (connection.isAuthenticated()) {
             broadcastPresence();
         }
