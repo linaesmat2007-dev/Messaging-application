@@ -203,6 +203,7 @@ button:active {
   padding: 8px 12px;
   border-radius: 16px;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .bubble.mine {
@@ -250,6 +251,18 @@ button:active {
 #msg-input {
   flex: 1;
   min-width: 0;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 16px;
+  border: 2px solid #ecd0d3;
+  border-radius: 14px;
+  outline: none;
+  resize: none;
+  max-height: 120px;
+}
+
+#msg-input:focus {
+  border-color: var(--red);
 }
 
 #send-btn {

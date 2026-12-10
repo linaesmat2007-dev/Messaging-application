@@ -839,9 +839,9 @@ el("logout-btn").onclick = function () {
 
 function sendChat() {
   var input = el("msg-input");
-  var text = input.value.trim();
+  var text = input.value;   // sent EXACTLY as typed: spaces, new lines, \n, \t, quotes all kept
 
-  if (text === "" || currentChat === "") {
+  if (text.trim() === "" || currentChat === "") {
     return;
   }
 
@@ -850,6 +850,7 @@ function sendChat() {
 
   addMessage(chatName, msg.id, myName, text, "pending");
   input.value = "";
+  input.focus();            // keep the keyboard open on phones
 
   if (location.protocol === "file:") {
     setTimeout(function () {
@@ -877,8 +878,12 @@ function sendChat() {
 
 el("send-btn").onclick = sendChat;
 
+// Laptop: Enter sends, Shift+Enter = new line. Phone (touch screen): Enter = new line, tap Send.
+var isTouch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+
 el("msg-input").onkeydown = function (event) {
-  if (event.key === "Enter") {
+  if (event.key === "Enter" && !event.shiftKey && !isTouch) {
+    event.preventDefault();   // don't insert a new line
     sendChat();
   }
 };
