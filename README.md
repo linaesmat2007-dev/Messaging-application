@@ -42,8 +42,8 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 - Observation: …
 
-## Team
-- Member 1 (Lina): network & transport layer, metrics
-- Member 2 (Martina): application-layer protocols, group chat
-- Member 3 (Omneya): registration, database, reliability
-- Member 4 (Rokia): client app & UI
+## Team & Contributions
+- Member 1 (Lina): project setup, network & transport layers, server metrics + dashboard, latency measurement.
+- Member 2 (Martina): JSON and CHT/1 protocols (Java + JS), codec tests, group chat server, protocol comparison.
+- Member 3 (Omneya): database, registration with hashed passwords, message storage/sync/duplicates, scalability test, report.
+- Member 4 (Rokia): client app and UI, reconnect/outbox, delivery & read receipts, group vs direct comparison.
