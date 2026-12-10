@@ -45,6 +45,48 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - Why: a weaker signal makes the Wi-Fi link layer retransmit frames and drop to a lower data rate, so most messages are still fast but some are delayed a lot.
 - Baseline: with the browser on the server laptop itself (no Wi-Fi in the path), the average RTT was 1.3–3.6 ms, so Wi-Fi adds about 4–5 ms per round trip.
 
+## Application-Layer Protocols (Member 2)
+- One message model, 16 types: REGISTER, LOGIN, AUTH_OK, AUTH_FAIL, MSG, ACK, SYNC, HISTORY_END, USERS, GROUP_CREATE, GROUP_INFO, PING, PONG, ERROR, DELIVERED, READ.
+- Protocol 1, JSON (/ws/json): one object with exactly 7 keys; no missing or extra keys; seq/ts integers, other fields strings; known type only.
+  - Example: `{"type":"MSG","id":"lq3k-8f2a","seq":0,"from":"lina","to":"omar","ts":1765000000000,"body":"hi"}`
+- Protocol 2, CHT/1, our own text protocol (/ws/text), modelled on HTTP/SMTP:
+  - Start line "CHT/1 <TYPE>", 6 headers in fixed order (id, seq, from, to, ts, len), empty line, body.
+  - len = body length → frames the body like HTTP Content-Length; detects truncated/corrupted frames.
+- Encapsulation: both implement ProtocolCodec (encode/decode); same rules in Java and protocol.js; invalid frames → ERROR reply + counted as bad frames.
+- A JSON phone and a CHT/1 phone can chat: the server decodes into one ChatMessage and re-encodes per receiver.
+- Unit tests: round trips (emoji, empty body, body with blank lines) + 11 invalid-frame cases.
+
+## Additional Feature 2: Group Chat (Member 2 server, Member 4 UI)
+- GROUP_CREATE (to = #name, body = members) → stored in chat_group; creator always a member.
+- Messages to #name are routed to every member's devices; non-members are rejected.
+- Group messages are stored like any message → group history and offline sync work automatically.
+
+## Performance 2: JSON vs CHT/1 (Member 2)
+- Method (codec benchmark): 100,000 encode/decode runs per codec after 10,000 warm-up runs; body sizes 10 / 200 / 2000 chars; median of 6 runs.
+
+| Body (chars) | JSON bytes | CHT/1 bytes | JSON encode (µs) | CHT/1 encode (µs) | JSON decode (µs) | CHT/1 decode (µs) |
+|---|---|---|---|---|---|---|
+| 10 | 111 | 95 | 2.75 | 0.98 | 1.50 | 3.27 |
+| 200 | 301 | 286 | 1.99 | 0.21 | 1.95 | 0.57 |
+| 2000 | 2101 | 2087 | 3.79 | 0.59 | 3.22 | 0.90 |
+
+- Method (latency): dashboard "Latency test" (50 pings per run), 3 runs per protocol, alternating JSON / CHT/1; all 50/50 pings answered in every run. Two setups: laptop browser to the server on the same laptop (localhost, no Wi-Fi), and an iPhone (iOS 16.7) to the laptop over Wi-Fi, phone kept in the same spot. One-way = RTT / 2 (estimate).
+
+| Setup | Protocol | PING frame | Avg RTT per run (ms) | Median RTT (ms) | Median one-way (ms) | Max RTT seen (ms) |
+|---|---|---|---|---|---|---|
+| Laptop (localhost) | JSON | 106 bytes | 2.92, 5.62, 2.53 | 2.92 | 1.46 | 131.70 |
+| Laptop (localhost) | CHT/1 | 89 bytes | 2.44, 2.36, 2.28 | 2.36 | 1.18 | 7.40 |
+| iPhone (Wi-Fi) | JSON | 106 bytes | 12.22, 9.46, 9.44 | 9.46 | 4.73 | 100.00 |
+| iPhone (Wi-Fi) | CHT/1 | 89 bytes | 9.22, 7.80, 9.54 | 9.22 | 4.61 | 73.00 |
+
+- Size: for short messages (10 chars) CHT/1 frames were 95 bytes vs 111 for JSON (14% smaller); for 2000-char bodies the difference was only 0.7%, because the body dominates the frame. The real PING frame shows the same pattern (89 vs 106 bytes).
+- Why: JSON repeats quoted key names and escapes special characters; CHT/1 has fixed header names, no quotes, and a len header instead of escaping.
+- Speed (codec): CHT/1 encodes 3 to 9 times faster and decodes about 3.5 times faster for 200 and 2000 chars (0.57 vs 1.95 µs, 0.90 vs 3.22 µs); for 10 chars it decoded slower (3.27 vs 1.50 µs, probably JIT warm-up, not verified).
+- Latency (laptop): CHT/1 had a lower median RTT (2.36 vs 2.92 ms) and was steadier; one JSON run had a 131.7 ms spike, likely a system hiccup, which is why we report medians.
+- Latency (phone, Wi-Fi): medians were 9.22 ms (CHT/1) vs 9.46 ms (JSON), a 0.24 ms difference (about 2.5%); CHT/1 was lower in 2 of 3 alternating pairs. With only 3 runs this is too small to call a real difference.
+- Wi-Fi adds about 6 to 7 ms to a round trip compared with localhost, and Wi-Fi spikes (max 37 to 100 ms) are far larger than any protocol difference.
+- Conclusion: codec differences are microseconds, while one round trip is about 9 ms over Wi-Fi, so the protocol choice barely affects delivery time. The main benefit of CHT/1 is smaller frames (about 14% for short messages), not speed.
+
 ## Client & User Interface (Member 4)
 - Single-page web app served by the server: nothing to install on phones.
 - Screens: login/register with protocol picker (JSON / CHT/1), contacts (online dots) and groups, one chat log per person or group, group creation.
