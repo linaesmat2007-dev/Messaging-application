@@ -31,16 +31,19 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - GET /api/metrics (JSON) + live dashboard.html (refresh every 1 s, connection and latency tests).
 
 ## Performance 1: Latency, near vs far from the router (Member 1)
-- Method: 50 PING/PONG round trips per run over one WebSocket, 3 runs per case, RTT measured on the phone's own clock.
+- Method: iPhone on the same Wi-Fi as the laptop server; dashboard latency test = 50 PING/PONG round trips per run over one WebSocket; 3 runs per case; RTT measured on the phone's own clock.
 
-| Position | Protocol | Avg RTT (ms) | Min | Max |
+| Position | Protocol | Avg RTT (ms) | Min (ms) | Max (ms) |
 |---|---|---|---|---|
-| Near | JSON | … | … | … |
-| Near | CHT/1 | … | … | … |
-| Far | JSON | … | … | … |
-| Far | CHT/1 | … | … | … |
+| Near router | JSON | 7.27 | 3 | 42 |
+| Near router | CHT/1 | 6.89 | 3 | 35 |
+| Far (≈8 m, another room) | JSON | 7.88 | 4 | 69 |
+| Far (≈8 m, another room) | CHT/1 | 9.68 | 3 | 156 |
 
-- Observation: …
+- Observation: moving away from the router raised the average RTT from 7.1 ms to 8.8 ms (about +24%), while the minimum stayed at 3–4 ms in both positions.
+- The big difference is in the spikes: the worst round trip grew from 35–42 ms near the router to 69–156 ms far away.
+- Why: a weaker signal makes the Wi-Fi link layer retransmit frames and drop to a lower data rate, so most messages are still fast but some are delayed a lot.
+- Baseline: with the browser on the server laptop itself (no Wi-Fi in the path), the average RTT was 1.3–3.6 ms, so Wi-Fi adds about 4–5 ms per round trip.
 
 ## Client & User Interface (Member 4)
 - Single-page web app served by the server: nothing to install on phones.
