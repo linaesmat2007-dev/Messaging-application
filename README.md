@@ -1,5 +1,7 @@
 # CSEN 503 — Real-Time Chat
 
+📄 Design document (PDF): [docs/Design_Document.pdf](docs/Design_Document.pdf)
+
 Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 
 ## How to run
