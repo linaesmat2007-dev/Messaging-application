@@ -158,6 +158,23 @@ Laptop = Spring Boot server, phones = web clients on the same Wi-Fi.
 - The N = 1 run had a high p95 (93.7 ms), most likely because it was the first run after the server started (warm-up), not because of load.
 - Reliability under load: every message was ACKed (0 lost out of 1260) and the re-sent id was stored only once.
 
+### Additional run: iPhone client to Mac server
+
+- Method: `tools/loadtest.py` ran on an iPhone in iSH against the server on a Mac over the local network. Each simulated client sent 20 messages. The script measured send-to-ACK latency and aggregate throughput.
+
+| Clients | Messages ACKed | Avg ACK (ms) | p95 ACK (ms) | Throughput (msg/s) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 20/20 | 25.2 | 44.1 | 35.8 |
+| 2 | 40/40 | 16.4 | 29.7 | 83.1 |
+| 4 | 80/80 | 22.6 | 42.3 | 124.5 |
+| 8 | 160/160 | 37.3 | 84.3 | 173.5 |
+| 16 | 320/320 | 50.5 | 73.2 | 190.3 |
+| 32 | 640/640 | 124.0 | 150.4 | 198.1 |
+
+- Observation: Throughput increased from 35.8 msg/s at 1 client to 198.1 msg/s at 32 clients. From 16 to 32 clients, throughput gained 4.1% while average ACK latency rose from 50.5 ms to 124.0 ms. Synchronized database writes may contribute to the slowdown, although the benchmark did not time the database writes separately.
+- Reliability: All 1,260 messages were acknowledged across the six runs. In the separate duplicate test, both sends of the same message ID returned sequence `1261`, indicating reuse of the original stored record.
+- [Dashboard showing 32 active connections](docs/scalability-32-clients.png)
+
 ## Client & User Interface (Member 4)
 - Single-page web app served by the server: nothing to install on phones.
 - Screens: login/register with protocol picker (JSON / CHT/1), contacts (online dots) and groups, one chat log per person or group, group creation.
